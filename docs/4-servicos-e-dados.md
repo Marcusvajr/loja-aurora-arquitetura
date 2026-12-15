@@ -85,7 +85,7 @@ flowchart TB
     pos --> nfe["Emissor de NF-e"]
 ```
 
-*Figura 1 — Contêineres do backend da Loja Aurora. Fonte: elaboração do projeto com apoio de IA.*
+*Figura 1 — Contêineres do backend da Loja Aurora. Fonte: projeto Loja Aurora.*
 
 **Leitura textual da figura:** a CDN armazena o conteúdo público do catálogo. Parceiros e coletores chegam ao gateway pelo canal com mTLS. O gateway manda o site para o BFF Web, o aplicativo para o BFF Móvel, o marketplace para Vitrine e Pedidos e os coletores para Estoque. No fechamento, Pedidos coordena as chamadas síncronas: confere a cotação com a Vitrine, pede reserva e liberação ao Estoque e autorização e estorno a Pagamentos. Quando o pedido é confirmado, Pedidos publica o evento no tópico. O Estoque publica um evento quando o saldo muda. O Pós-venda consome os eventos de pedido, e a Vitrine consome os de estoque para atualizar a disponibilidade exibida. Cada serviço tem o próprio banco. Só Pagamentos e Pós-venda falam com sistemas externos.
 
@@ -138,7 +138,7 @@ stateDiagram-v2
     requer_intervencao --> autorizado: autorização conciliada e reserva válida
 ```
 
-*Figura 2 — Estados do pedido na SAGA de fechamento. Fonte: elaboração do projeto com apoio de IA.*
+*Figura 2 — Estados do pedido na SAGA de fechamento. Fonte: projeto Loja Aurora.*
 
 **Leitura textual da figura:** todo pedido começa como recebido. Se o estoque não tem os itens, o pedido é cancelado na hora, sem chamar o pagamento. Com a reserva feita, o pagamento é pedido. Com autorização e gravação concluídas, o pedido fica confirmado. A recusa libera o saldo e cancela o pedido. Uma falha de liberação ou um pagamento sem resposta deixa a operação pendente para o atendimento.
 
