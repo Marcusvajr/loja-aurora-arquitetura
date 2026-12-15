@@ -1,6 +1,5 @@
 # Parte 2 · Estilo e estrutura
 
-Esta parte escolhe o estilo inicial do backend, desenha os módulos e define a importação do catálogo do fornecedor como *pipes and filters*. A régua são os cenários da [Parte 1](1-contexto-e-qualidade.md), principalmente C1 (pico), C2 (estoque) e C4 (modificabilidade).
 
 ## 2.1 Forças que decidem o estilo
 
@@ -14,7 +13,7 @@ Esta parte escolhe o estilo inicial do backend, desenha os módulos e define a i
 
 ## 2.2 Alternativas avaliadas
 
-| Critério | Camadas (como hoje) | Microkernel | Monólito modular |
+| Critério | Camadas horizontais | Microkernel | Monólito modular |
 | --- | --- | --- | --- |
 | C1 · pico sem disputa | Ruim: uma camada de dados única continua sendo disputada | Neutro: o núcleo concentra o acesso a dados | Bom: cada módulo tem esquema próprio e pode ganhar réplica de leitura ou sair depois |
 | C2 · estoque consistente | Bom: transação local | Bom | Bom: a reserva é uma transação local no módulo de Estoque |
@@ -25,6 +24,8 @@ Esta parte escolhe o estilo inicial do backend, desenha os módulos e define a i
 **Escolha:** monólito modular como estilo inicial, com camadas dentro de cada módulo e microkernel apenas nos adaptadores de pagamento e de transportadora. A decisão completa está no [ADR-001](../adr/ADR-001-estilo-inicial.md).
 
 Os três estilos não se excluem. O monólito modular organiza o sistema por capacidade. As camadas organizam o código dentro de cada módulo, como a [POC 1](../poc/1-api-de-pedidos/) mostra no módulo de Pedidos. O microkernel resolve um ponto específico, que é aceitar transportadoras e provedores de pagamento novos como plugins de um contrato estável.
+
+Uma camada lógica separa responsabilidades no código. Uma camada física exige comunicação entre processos ou máquinas. Na POC 1, API, aplicação, domínio e persistência rodam no mesmo processo. O gateway roda em outro e pode falhar mesmo quando a regra do pedido está correta.
 
 ## 2.3 Diagrama de módulos
 
@@ -58,8 +59,6 @@ flowchart TB
     imp["Importação do catálogo (pipes and filters)"] --> cat
 ```
 
-**Texto alternativo:** diagrama de módulos. Os canais chegam pelo gateway aos módulos de Catálogo, Carrinho e Pedidos. Dentro da implantação única, Pedidos chama Estoque e Pagamentos de forma síncrona e publica PedidoConfirmado para Nota fiscal, Notificações e Entrega; Estoque publica EstoqueAlterado para o Catálogo. Pagamentos, Entrega e Nota fiscal falam com os sistemas externos. A importação do catálogo alimenta o módulo de Catálogo.
-
 *Figura 1 — Módulos do backend da Loja Aurora no estilo inicial. Fonte: autor.*
 
 **Leitura textual da figura:** o site, o aplicativo e o marketplace entram pelo gateway, que encaminha para Catálogo, Carrinho e Pedidos. Os oito módulos ficam numa única implantação, mas cada um tem seu próprio esquema no banco. As setas cheias são chamadas síncronas por interface interna: Pedidos reserva e libera estoque e autoriza e estorna pagamentos, e Carrinho consulta preço e disponibilidade no Catálogo. As setas tracejadas são eventos internos: Pedidos avisa Nota fiscal, Notificações e Entrega quando o pedido é confirmado, e Estoque avisa o Catálogo quando o saldo muda. Pagamentos, Entrega e Nota fiscal são os únicos módulos que falam com sistemas externos. A importação do catálogo é um pipeline à parte que grava no módulo de Catálogo.
@@ -83,23 +82,21 @@ flowchart TB
 
 ## 2.4 Importação do catálogo do fornecedor como *pipes and filters*
 
-Os fornecedores mandam arquivos com até milhares de itens, em formatos diferentes (CSV e JSON), poucas vezes por semana. Hoje a importação é um script único: quando um item falha, ninguém sabe em que etapa. Cada etapa vira um filtro com entrada, saída e rejeição explícitas.
+Para desenhar a importação, considerei lotes de milhares de itens em CSV ou JSON, algumas vezes por semana. Se um item falhar, a operação precisa localizar a linha e a etapa para corrigir apenas o registro afetado. Cada etapa vira um filtro com entrada, saída e rejeição explícitas.
 
 ```mermaid
-flowchart LR
-    arq["Arquivo do fornecedor"] --> f1["1. Ler e converter<br/>(CSV ou JSON para registro)"]
-    f1 --> f2["2. Validar<br/>(SKU, EAN, preço, campos obrigatórios)"]
-    f2 --> f3["3. Normalizar<br/>(unidades, categoria, texto)"]
-    f3 --> f4["4. Enriquecer<br/>(imagens, dimensões para frete)"]
-    f4 --> f5["5. Deduplicar<br/>(por EAN e SKU do fornecedor)"]
+flowchart TB
+    arq["Arquivo do fornecedor"] --> f1["1. Ler e converter (CSV ou JSON para registro)"]
+    f1 --> f2["2. Validar (SKU, EAN, preço, campos obrigatórios)"]
+    f2 --> f3["3. Normalizar (unidades, categoria, texto)"]
+    f3 --> f4["4. Enriquecer (imagens, dimensões para frete)"]
+    f4 --> f5["5. Deduplicar (por EAN e SKU do fornecedor)"]
     f5 --> f6["6. Publicar no Catálogo"]
-    f2 -. rejeição .-> rej[("Rejeições com etapa,<br/>linha e motivo")]
+    f2 -. rejeição .-> rej[("Rejeições com etapa, · linha e motivo")]
     f3 -. rejeição .-> rej
     f4 -. rejeição .-> rej
     f5 -. rejeição .-> rej
 ```
-
-**Texto alternativo:** pipeline de seis filtros em sequência, do arquivo do fornecedor até a publicação no Catálogo: ler e converter, validar, normalizar, enriquecer, deduplicar e publicar. Os filtros de validar a deduplicar enviam itens rejeitados para um registro de rejeições com etapa, linha e motivo.
 
 *Figura 2 — Importação do catálogo como pipes and filters. Fonte: autor.*
 
@@ -120,10 +117,14 @@ flowchart LR
 
 ## 2.5 Consequências
 
-- O primeiro passo da migração é organizar o código atual nesses oito módulos e separar os esquemas, ainda numa implantação só. Isso já reduz a disputa do incidente I1, porque o Catálogo passa a ter réplica de leitura e cache próprios.
+- O primeiro passo da migração é organizar o código atual nesses oito módulos e separar os esquemas, ainda numa implantação só. Esquemas separam permissões, mas ainda disputam CPU e disco. Para reduzir a contenção de I1, a proposta direciona leituras do Catálogo para cache e réplica e compara o p95 antes e depois.
 - A separação física de alguns módulos em serviços é decidida na [Parte 4](4-servicos-e-dados.md), com base nas medidas dos cenários. O [ADR-003](../adr/ADR-003-decomposicao-em-servicos.md) substitui o ADR-001 nessa parte.
 
 ## Referências
 
 - Material da disciplina, Módulo 1: padrões e decisões, caso real Prime Video.
 - RICHARDS, Mark; FORD, Neal. *Fundamentals of Software Architecture*. O'Reilly, 2020.
+
+## Decisão registrada
+
+[ADR-001 — Estilo inicial](../adr/ADR-001-estilo-inicial.md) · [Caso Prime Video no material da disciplina](https://marco-mendes.github.io/arquitetura-software/modulo-1-visao-geral/casos-reais/)

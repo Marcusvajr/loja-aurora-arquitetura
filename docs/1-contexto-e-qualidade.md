@@ -41,13 +41,13 @@ A diretoria aprovou a nova arquitetura depois de seis incidentes. Cada um aponta
 
 ```mermaid
 flowchart LR
-    cliente["Cliente<br/>(site e aplicativo)"]
+    cliente["Cliente (site e aplicativo)"]
     atendimento["Atendimento"]
-    logistica["Operação logística<br/>(coletores do CD)"]
+    logistica["Operação logística (coletores do CD)"]
     marketplace["Marketplace parceiro"]
 
     subgraph aurora["Backend da Loja Aurora"]
-        backend["Catálogo · Carrinho · Pedidos · Pagamentos<br/>Estoque · Entrega · Nota fiscal · Notificações"]
+        backend["Operação de venda e pós-venda"]
     end
 
     pagamento["Provedor de pagamento"]
@@ -63,8 +63,6 @@ flowchart LR
     backend -->|"emite nota fiscal"| nfe
     backend -.->|"e-mail e push"| cliente
 ```
-
-**Texto alternativo:** diagrama de contexto com o backend da Loja Aurora no centro. À esquerda, cliente, atendimento, operação logística e marketplace parceiro usam o backend. À direita, o backend depende do provedor de pagamento, da transportadora e do emissor de nota fiscal. Uma seta tracejada indica as notificações enviadas ao cliente.
 
 *Figura 1 — Contexto do backend da Loja Aurora. Fonte: autor, a partir do enunciado do projeto integrador.*
 
@@ -84,7 +82,7 @@ flowchart LR
 
 ## 1.4 Cenários de qualidade
 
-Cada cenário segue as seis partes do material da disciplina: fonte, estímulo, ambiente, artefato, resposta e medida. Os valores marcados como **suposição** são plausíveis para o porte da loja e devem ser confirmados com a diretoria e com medição.
+Cada cenário segue as seis partes do material da disciplina: fonte, estímulo, ambiente, artefato, resposta e medida. Os volumes de pedidos, o porte da equipe e os incidentes vêm do enunciado. Os limites de tempo, cotas, percentuais, prazos de retenção e perfis de leitura nas sete partes são hipóteses de projeto. A equipe deve validá-los em homologação antes de assumir compromissos com a operação.
 
 ### C1 · Desempenho no pico (I1)
 
@@ -93,8 +91,8 @@ Fonte do estímulo: clientes no site, no aplicativo e no marketplace
 Estímulo: 120 pedidos por minuto e cerca de 60 mil visualizações de produto por minuto (suposição: 500 visualizações por pedido)
 Ambiente: pico de Black Friday, com todos os serviços no ar
 Artefato: catálogo (página de produto e busca) e API de Pedidos
-Resposta: a página de produto e o fechamento do pedido respondem sem que a carga de um afete o outro
-Medida: p95 da página de produto até 300 ms e p95 de POST /pedidos até 800 ms, com até 0,5% de erros 5xx, sustentados por 60 minutos
+Resposta: a página de produto e o registro inicial do pedido respondem sem que a carga de um afete o outro
+Medida: p95 da página de produto até 300 ms e p95 de POST /v1/pedidos até 800 ms, com até 0,5% de erros 5xx, sustentados por 60 minutos
 ```
 
 **Como medir:** teste de carga (por exemplo, k6 ou Locust) com o perfil acima contra o ambiente de homologação, e métricas de latência por percentil coletadas no gateway.
@@ -120,10 +118,10 @@ Estímulo: renomeia ou acrescenta um campo na resposta da API de Pedidos
 Ambiente: evolução, com as duas últimas versões do aplicativo ainda em uso
 Artefato: contrato da API de Pedidos (openapi.yaml) e o evento PedidoConfirmado
 Resposta: a mudança compatível é publicada sem quebrar consumidores; a mudança incompatível é barrada na esteira e só sai como nova versão
-Medida: 100% das mudanças incompatíveis detectadas pela verificação de contrato antes da implantação; versão anterior mantida por pelo menos 6 meses (suposição) ou até menos de 2% das chamadas usarem essa versão
+Medida: 100% das mudanças incompatíveis detectadas pela verificação de contrato antes da implantação; versão anterior mantida por pelo menos 6 meses (suposição) e retirada somente quando o uso cair abaixo de 2% das chamadas
 ```
 
-**Como medir:** comparação automática do `openapi.yaml` novo com o publicado (por exemplo, oasdiff ou Spectral) na esteira, e métrica de chamadas por versão no gateway.
+**Como medir:** comparação automática do `openapi.yaml` novo com o publicado (por exemplo, oasdiff) na esteira, e métrica de chamadas por versão no gateway.
 
 ### C4 · Modificabilidade (I1 e organização dos times)
 
@@ -144,9 +142,11 @@ O enunciado pede quatro cenários. Os outros três incidentes também viram cen�
 
 | Cenário | Incidente | Medida resumida | Detalhado na |
 | --- | --- | --- | --- |
-| C5 · Efeito único | I2 | Mesma `Idempotency-Key` repetida 10 vezes gera 1 pedido e 1 autorização | Parte 3 e POC 1 |
-| C6 · Falha externa | I4 | Com a transportadora fora do ar por 40 minutos, 100% dos pedidos continuam sendo aceitos e a cotação usa tabela de contingência | Parte 4 e POC 2 |
+| C5 · Efeito único | I2 | Mesma `Idempotency-Key` repetida 10 vezes gera 1 pedido e 1 autorização | Partes 3 e 4, POC 1 e ensaio integrado |
+| C6 · Falha externa | I4 | Com a transportadora fora do ar por 40 minutos, 100% das compras elegíveis continuam sendo aceitas e a cotação usa tabela de contingência | Partes 3 e 4, exercício de contingência proposto |
 | C7 · Rastreabilidade | I6 | O atendimento localiza em qual serviço um pedido falhou em até 5 minutos, a partir do número do pedido | Parte 5 e POC 1 |
+
+**O que já foi exercitado.** A [POC 1](../poc/1-api-de-pedidos/evidencia.md) cobre a tentativa de renomear um campo e o clique repetido. A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) testa a disputa pelo último item em memória e o percurso integrado de dois cliques até uma nota. A latência de pico, os cinco segundos para refletir o saldo, o prazo de mudança e os tempos de suporte e contingência ainda precisam de medição.
 
 ## 1.5 Prioridade dos atributos
 

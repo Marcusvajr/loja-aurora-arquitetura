@@ -2,7 +2,7 @@
 
 **Estado:** aceita
 
-**Data:** 2026-12-15
+**Data:** 2026-12-14
 
 ## Contexto
 
@@ -14,14 +14,17 @@ A Loja Aurora expõe o backend para o site, o aplicativo, o marketplace parceiro
 - **C5 · Efeito único:** repetir uma requisição não pode gerar um segundo pedido nem uma segunda autorização.
 - **C1 · Pico:** as consultas de catálogo precisam ser cacheáveis na CDN.
 - **Interoperabilidade:** o marketplace usa outra linguagem e outro time, e precisa integrar só com a documentação.
-- **Custo para a equipe:** três times sem especialistas em gRPC ou GraphQL.
+- **Custo para a equipe:** três times, sem equipe dedicada à operação da plataforma.
 
 ## Alternativas
 
-1. **REST com OpenAPI.** HTTP comum, cache por `GET`, contrato verificável por ferramenta, prática conhecida para idempotência. Exige disciplina para evoluir sem quebrar.
-2. **GraphQL para todos os canais.** O consumidor escolhe os campos, o que reduz a quebra por campo novo. Mas quase tudo vira POST sem cache na CDN, e é preciso limitar a complexidade das consultas. O marketplace teria de aprender o esquema.
-3. **gRPC.** Contrato forte com Protobuf e bom desempenho entre serviços. Ruim para parceiro externo e para navegador, e o volume interno (2 pedidos por segundo no pico) não pede esse ganho.
-4. **Manter o JSON atual sem contrato publicado.** Custo zero agora, mas foi o que causou o I5.
+| Alternativa | Compatibilidade | Consulta e cache | Custo para o parceiro |
+| --- | --- | --- | --- |
+| REST | OpenAPI e comparação entre versões | GET cacheável | Cliente HTTP comum |
+| GraphQL | Depreciação por campo | Cache depende da consulta | Esquema e limites de custo |
+| gRPC | Protobuf com números de campo estáveis | Cache próprio | Suporte a HTTP/2 e ferramentas |
+| Integração atual | Quebra pode passar sem teste | Depende da rota | Pouca mudança imediata |
+| WebSocket | Exige versionar mensagens | Sem cache HTTP de mensagens | Reconexão e controle de sessão |
 
 ## Decisão
 
@@ -43,6 +46,7 @@ O caso da **API do Twitter** é o argumento. Por anos, o Twitter foi moldado por
 
 ## Evidências
 
+- [Caso Twitter no Módulo 2](https://marco-mendes.github.io/arquitetura-software/modulo-2-apis/casos-reais/) e [aplicação à Loja Aurora](../docs/3-apis-e-integracoes.md).
 - [`docs/openapi.yaml`](../docs/openapi.yaml) válido na especificação OpenAPI 3.1.
 - [POC 1](../poc/1-api-de-pedidos/evidencia.md): respostas validadas contra o contrato, 10 cliques simultâneos com a mesma chave geram 1 pedido, e o teste de contrato detecta a renomeação de um campo.
 
