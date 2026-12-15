@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import time
+import threading
+from collections import Counter
 import uuid
 from decimal import Decimal
 
@@ -19,26 +21,34 @@ class PagamentoRecusado(Exception):
 
 class ServicoEstoque:
     def __init__(self, saldo: dict[str, int]):
+        self._trava = threading.Lock()
         self.saldo = dict(saldo)
         self.reservas: dict[str, list[tuple[str, int]]] = {}
         self.falhar_liberacao = False
 
     def reservar(self, pedido_id: str, itens: list[dict]) -> None:
-        if pedido_id in self.reservas:  # idempotente por pedido
-            return
-        for i in itens:
-            if self.saldo.get(i["sku"], 0) < i["quantidade"]:
-                raise EstoqueInsuficiente(i["sku"])
-        for i in itens:
-            self.saldo[i["sku"]] -= i["quantidade"]
-        self.reservas[pedido_id] = [(i["sku"], i["quantidade"]) for i in itens]
+        quantidades = Counter()
+        for item in itens:
+            if item["quantidade"] <= 0:
+                raise ValueError("Quantidade inválida")
+            quantidades[item["sku"]] += item["quantidade"]
+        with self._trava:
+            if pedido_id in self.reservas:
+                return
+            for sku, qtd in quantidades.items():
+                if self.saldo.get(sku, 0) < qtd:
+                    raise EstoqueInsuficiente(sku)
+            for sku, qtd in quantidades.items():
+                self.saldo[sku] -= qtd
+            self.reservas[pedido_id] = list(quantidades.items())
         registrar("estoque", "reservado", pedido_id=pedido_id, saldo=self.saldo)
 
     def liberar(self, pedido_id: str) -> None:
         if self.falhar_liberacao:
             raise FalhaTransitoria("serviço de estoque indisponível")
-        for sku, qtd in self.reservas.pop(pedido_id, []):  # idempotente: liberar duas vezes não duplica
-            self.saldo[sku] += qtd
+        with self._trava:
+            for sku, qtd in self.reservas.pop(pedido_id, []):
+                self.saldo[sku] += qtd
         registrar("estoque", "liberado", pedido_id=pedido_id, saldo=self.saldo)
 
 
@@ -49,6 +59,11 @@ class ProvedorPagamento:
         self.modo = "normal"
         self.chamadas = 0
         self.autorizacoes: dict[str, str] = {}
+
+    def estornar(self, pedido_id: str) -> None:
+        if self.modo == "falhar_estorno":
+            raise FalhaTransitoria("Estorno indisponível")
+        self.autorizacoes.pop(pedido_id, None)
 
     def autorizar(self, pedido_id: str, valor: Decimal) -> str:
         self.chamadas += 1
