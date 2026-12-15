@@ -12,6 +12,8 @@ Como hipótese de dimensionamento, a importação do catálogo do fornecedor (Pa
 
 ```mermaid
 flowchart LR
+    accTitle: Geração de miniaturas
+    accDescr: O envio ao S3 aciona uma fila. A função grava a miniatura e a fila encaminha falhas repetidas para a DLQ.
     imp["Importação do catálogo"] -->|"PUT produtos/SKU/foto.jpg"| orig[("S3 originais")]
     orig -->|"ObjectCreated"| fila["SQS aurora-miniaturas-eventos"]
     fila -->|"lote de até 10"| fn["Função de miniaturas"]
@@ -21,7 +23,7 @@ flowchart LR
 
 **Texto alternativo:** a importação do catálogo grava a foto no bucket de originais; o evento de criação vai para a fila; a função lê a fila em lotes e grava a miniatura no bucket de miniaturas; uma mensagem que falha três vezes vai para a DLQ, que tem um alarme.
 
-*Figura 1 — Fluxo da POC 3. Fonte: elaboração do projeto com apoio de IA.*
+*Figura 1 — Fluxo da POC 3. Fonte: projeto Loja Aurora.*
 
 ## Estrutura
 

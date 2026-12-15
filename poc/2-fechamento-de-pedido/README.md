@@ -8,6 +8,8 @@ Decisões relacionadas: [Parte 4](../../docs/4-servicos-e-dados.md), [Parte 6](.
 
 ```mermaid
 sequenceDiagram
+    accTitle: Sequência do fechamento simulado
+    accDescr: O orquestrador reserva o estoque e solicita autorização. O evento confirmado alimenta a fila fiscal e a inbox evita notas duplicadas.
     participant API as API de Pedidos
     participant SAGA as Orquestrador
     participant EST as Estoque
@@ -35,7 +37,7 @@ sequenceDiagram
 
 **Texto alternativo:** diagrama de sequência da SAGA. O orquestrador reserva o estoque e pede a autorização do pagamento. Se o pagamento é autorizado, o pedido é confirmado e o evento é gravado no outbox na mesma transação; o relay publica o evento no tópico e o consumidor fiscal emite uma única nota por evento. Uma recusa ou indisponibilidade conhecida libera o estoque. Uma autorização sem resposta mantém a reserva para conciliação.
 
-*Figura 1 — Fluxo da POC 2. Fonte: elaboração do projeto com apoio de IA.*
+*Figura 1 — Fluxo da POC 2. Fonte: projeto Loja Aurora.*
 
 ## Estrutura
 

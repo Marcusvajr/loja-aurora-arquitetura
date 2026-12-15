@@ -21,6 +21,8 @@ No fechamento, os comandos da SAGA (reservar, autorizar, liberar) são chamadas 
 
 ```mermaid
 flowchart TB
+    accTitle: Tópicos e filas de eventos
+    accDescr: Pedidos, Pós-venda e Estoque publicam em tópicos próprios. Cada consumidor recebe eventos pela sua fila.
     ped["Pedidos"] -->|"PedidoConfirmado.v1 · PedidoCancelado.v1"| t1[["tópico pedidos"]]
     t1 --> qf["fila fiscal"] --> fis["Fiscal"]
     t1 --> qn["fila notificações"] --> noti["Notificações"]
