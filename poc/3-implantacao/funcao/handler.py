@@ -12,6 +12,7 @@ import os
 import urllib.parse
 
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 from PIL import Image, UnidentifiedImageError
 
 TAMANHO = int(os.environ.get("MINIATURA_TAMANHO", "256"))
@@ -56,15 +57,21 @@ def handler(event: dict, context=None) -> dict:
     s3 = boto3.client("s3", region_name=REGIAO)
     falhas = []
     for mensagem in event.get("Records", []):
-        corpo = json.loads(mensagem["body"])
-        if corpo.get("Event") == "s3:TestEvent":  # o S3 envia um evento de teste ao configurar a notificação
-            log("evento_de_teste_ignorado")
-            continue
         try:
-            for registro in corpo.get("Records", []):
+            corpo = json.loads(mensagem["body"])
+            if not isinstance(corpo, dict):
+                raise ValueError("Evento não é um objeto")
+            if corpo.get("Event") == "s3:TestEvent":
+                log("evento_de_teste_ignorado")
+                continue
+            registros = corpo.get("Records")
+            if not isinstance(registros, list) or not registros:
+                raise ValueError("Nenhum registro do S3")
+            for registro in registros:
                 processar_registro_s3(s3, registro)
-        except ImagemInvalida as e:
-            log("falha", message_id=mensagem["messageId"], erro=str(e),
+        except (ImagemInvalida, ValueError, TypeError, KeyError, ClientError,
+                BotoCoreError, Image.DecompressionBombError, OSError) as e:
+            log("falha", message_id=mensagem["messageId"], erro=type(e).__name__,
                 tentativa=mensagem.get("attributes", {}).get("ApproximateReceiveCount"))
             falhas.append({"itemIdentifier": mensagem["messageId"]})
     return {"batchItemFailures": falhas}

@@ -48,3 +48,26 @@ def test_arquivo_corrompido_vai_para_dlq(r):
     r["s3"].put_object(Bucket=BUCKET_ORIGINAIS, Key="produtos/B/1.jpg", Body=b"corrompido")
     drenar_fila(r["sqs"], r["fila"])
     assert len(r["sqs"].receive_message(QueueUrl=r["dlq"]).get("Messages", [])) == 1
+
+
+def test_lote_misto_preserva_sucessos_e_isola_erros(r):
+    import json
+    from funcao.handler import handler
+
+    def evento(chave):
+        return json.dumps({"Records": [{"s3": {"bucket": {"name": BUCKET_ORIGINAIS},
+                                               "object": {"key": chave}}}]})
+
+    r["s3"].put_object(Bucket=BUCKET_ORIGINAIS, Key="produtos/C/foto nova.jpg", Body=jpeg(400, 400))
+    corpos = ["{", "{}", evento("produtos/C/ausente.jpg"), evento("produtos/C/foto+nova.jpg"),
+              json.dumps({"Event": "s3:TestEvent"})]
+    lote = {"Records": [{"messageId": str(i), "body": corpo} for i, corpo in enumerate(corpos)]}
+    assert handler(lote) == {"batchItemFailures": [{"itemIdentifier": str(i)} for i in range(3)]}
+    obj = r["s3"].get_object(Bucket=BUCKET_MINIATURAS, Key="produtos/C/foto nova-256.webp")
+    assert obj["ContentType"] == "image/webp"
+
+
+def test_json_invalido_vai_para_dlq(r):
+    r["sqs"].send_message(QueueUrl=r["fila"], MessageBody="{")
+    drenar_fila(r["sqs"], r["fila"])
+    assert r["sqs"].receive_message(QueueUrl=r["dlq"])["Messages"][0]["Body"] == "{"
