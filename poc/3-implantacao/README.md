@@ -21,7 +21,7 @@ flowchart LR
 
 **Texto alternativo:** a importação do catálogo grava a foto no bucket de originais; o evento de criação vai para a fila; a função lê a fila em lotes e grava a miniatura no bucket de miniaturas; uma mensagem que falha três vezes vai para a DLQ, que tem um alarme.
 
-*Figura 1 — Fluxo da POC 3. Fonte: autor.*
+*Figura 1 — Fluxo da POC 3. Fonte: elaboração do projeto com apoio de IA.*
 
 ## Estrutura
 

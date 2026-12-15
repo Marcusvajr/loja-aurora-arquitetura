@@ -1,8 +1,8 @@
 # Loja Aurora · Arquitetura do backend
 
-Projeto integrador de **Arquitetura de Back-End** da pós-graduação em Desenvolvimento Web Full Stack da PUC Minas. [Enunciado e critérios do professor Marco Mendes](https://marco-mendes.github.io/arquitetura-software/projeto-integrador/).
+Projeto integrador da disciplina **Arquitetura de Back End** da PUC Minas. [Enunciado e critérios do professor Marco Mendes](https://marco-mendes.github.io/arquitetura-software/projeto-integrador/).
 
-O problema da Loja Aurora aparece em situações como o clique duplo que gerou duas autorizações de pagamento e a indisponibilidade da transportadora que parou vendas por 40 minutos. A proposta trata esses incidentes em três momentos. Primeiro, registrar a intenção de compra uma única vez. Depois, reservar estoque e autorizar o pagamento. Por fim, deixar nota fiscal, entrega e notificações seguirem no próprio ritmo.
+O problema da Loja Aurora aparece em situações como o clique duplo que gerou duas autorizações de pagamento e a indisponibilidade da transportadora que parou vendas por 40 minutos. A proposta trata esses incidentes em três momentos. Primeiro, registrar a intenção de compra uma única vez. Depois, reservar estoque e autorizar o pagamento. Por fim, processar nota fiscal, entrega e notificações por filas independentes.
 
 ## Resumo da arquitetura
 
@@ -12,6 +12,10 @@ O problema da Loja Aurora aparece em situações como o clique duplo que gerou d
 - **Governança:** identidade, escopo, limite de tráfego e correlação no gateway declarativo; implantação só pela esteira ([ADR-004](adr/ADR-004-politicas-no-gateway.md)).
 - **Eventos:** SNS + SQS, com *outbox*, *inbox* e DLQ ([ADR-005](adr/ADR-005-mensageria.md)).
 - **Nuvem:** AWS, ECS com Fargate, Lambda e serviços gerenciados, numa região com três zonas ([ADR-006](adr/ADR-006-modelo-de-execucao.md)).
+
+## Como ler as decisões
+
+A [Parte 1](docs/1-contexto-e-qualidade.md) identifica os incidentes de I1 a I6 e os cenários de C1 a C7. A organização modular da Parte 2 é o primeiro passo de migração. A Parte 4 apresenta a arquitetura de destino. O ADR-003 substitui a implantação única do ADR-001 e preserva as fronteiras internas. Cada registro segue o [modelo da disciplina](https://marco-mendes.github.io/arquitetura-software/referencia/template-adr/) e indica quando rever a escolha.
 
 ## Documento de arquitetura
 

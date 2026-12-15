@@ -1,6 +1,5 @@
 # Parte 7 · Nuvem e implantação
 
-
 ## 7.1 Modelo de execução por serviço
 
 A AWS foi escolhida como provedor porque oferece os serviços gerenciados usados nas Partes 5 e 6 (Cognito, Secrets Manager, SNS, SQS) e tem região no Brasil.
@@ -54,7 +53,7 @@ flowchart TB
     regiao -. cópia sujeita a validação .-> dr[("Região us-east-1 · só backups")]
 ```
 
-*Figura 1 — Implantação em uma região com três zonas. Fonte: autor.*
+*Figura 1 — Implantação em uma região com três zonas. Fonte: elaboração do projeto com apoio de IA.*
 
 **Leitura textual da figura:** o tráfego web entra pela CDN e chega ao balanceador da região de São Paulo. Cada serviço tem uma réplica na zona A e outra na zona B, e no pico ganha réplicas extras, inclusive na zona C. O banco principal fica na zona A e replica de forma síncrona para um banco em espera na zona B, que assume se a zona A cair. SNS, SQS e Lambda são gerenciados. A equipe configura redundância entre zonas para Redis e OpenSearch. Uma cópia dos *backups* vai para outra região, usada só em desastre.
 
