@@ -1,6 +1,6 @@
 # Evidência · POC 2 · Fechamento de pedido
 
-Execução local em 14/12/2026 (horário de Brasília), Windows e Python 3.13.17. Saídas capturadas com `python verificar.py` na raiz. Os identificadores, horários, tamanhos e tempos de execução podem variar.
+Execução local em 15/12/2026 (horário de Brasília), Windows e Python 3.13.17. Saídas capturadas com `python verificar.py` na raiz do projeto, no commit `34865f1`. Os identificadores, horários, tamanhos e tempos de execução podem variar.
 
 ## Testes automatizados
 
@@ -26,7 +26,7 @@ tests/test_fechamento.py::test_formato_invalido_vai_para_dlq[evento_id] PASSED [
 tests/test_fechamento.py::test_formato_invalido_vai_para_dlq[ocorrido_em] PASSED [ 93%]
 tests/test_fechamento.py::test_nova_publicacao_do_mesmo_pedido_nao_duplica_nota PASSED [100%]
 
-============================= 16 passed in 36.39s =============================
+============================= 16 passed in 17.05s =============================
 ```
 
 ## Demonstração
@@ -38,15 +38,15 @@ $ python demo.py
 1. Caminho feliz: estoque reservado, pagamento autorizado, evento publicado, NF emitida
 ==============================================================================
 {"servico": "estoque", "evento": "reservado", "pedido_id": "PED-0000000001", "saldo": {"LIQ-0001": 4, "PAN-0420": 10, "FONE-0099": 1}}
-{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01", "evento_id": "4edfb62f-803d-4cdd-9d76-fbdb8b63c8ec"}
+{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01", "evento_id": "f645ed70-b54a-48ac-b78a-6f50d83a6fda"}
 --> pedido PED-0000000001: situacao=confirmado motivo=None
     passo reservar_estoque             ok
-    passo autorizar_pagamento          ok (AUT-8BB5D6)
-    passo confirmar_pedido             ok (evento 4edfb62f-803d-4cdd-9d76-fbdb8b63c8ec no outbox)
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "4edfb62f-803d-4cdd-9d76-fbdb8b63c8ec", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-feliz-01"}
-{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-01400056", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01"}
+    passo autorizar_pagamento          ok (AUT-09F2F4)
+    passo confirmar_pedido             ok (evento f645ed70-b54a-48ac-b78a-6f50d83a6fda no outbox)
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "f645ed70-b54a-48ac-b78a-6f50d83a6fda", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-feliz-01"}
+{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-98090368", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01"}
 {"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01"}
---> notas do pedido: [('NF-01400056', 'PED-0000000001', '349.90')]
+--> notas do pedido: [('NF-98090368', 'PED-0000000001', '349.90')]
 
 ==============================================================================
 2. Pagamento recusado: a compensação libera o estoque
@@ -84,10 +84,10 @@ $ python demo.py
 {"servico": "estoque", "evento": "reservado", "pedido_id": "PED-0000000006", "saldo": {"LIQ-0001": 3, "PAN-0420": 10, "FONE-0099": 1}}
 {"servico": "resiliencia", "evento": "disjuntor", "nome": "provedor-pagamento", "de": "aberto", "para": "meio_aberto", "falhas": 3}
 {"servico": "resiliencia", "evento": "disjuntor", "nome": "provedor-pagamento", "de": "meio_aberto", "para": "fechado", "falhas": 3}
-{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006", "evento_id": "f82b7d0f-bb6c-4f9f-956a-647a35f1e6ed"}
+{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006", "evento_id": "00d652f1-cedd-43e6-9c47-7e5dd6fbdd17"}
 --> pedido 4: ('confirmado', None)  disjuntor: fechado
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "f82b7d0f-bb6c-4f9f-956a-647a35f1e6ed", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "corr-PED-0000000006"}
-{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-95590630", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "00d652f1-cedd-43e6-9c47-7e5dd6fbdd17", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "corr-PED-0000000006"}
+{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-10250017", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006"}
 {"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006"}
 
 ==============================================================================
@@ -108,14 +108,14 @@ $ python demo.py
 5. Mensagem repetida: o relay cai depois de publicar e republica -> uma só NF
 ==============================================================================
 {"servico": "estoque", "evento": "reservado", "pedido_id": "PED-0000000008", "saldo": {"LIQ-0001": 2, "PAN-0420": 10, "FONE-0099": 0}}
-{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01", "evento_id": "743c9223-0fc8-4307-953c-eec930a6930b"}
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "743c9223-0fc8-4307-953c-eec930a6930b", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-repetida-01"}
-{"servico": "relay-outbox", "evento": "queda_simulada_antes_de_marcar", "evento_id": "743c9223-0fc8-4307-953c-eec930a6930b"}
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "743c9223-0fc8-4307-953c-eec930a6930b", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-repetida-01"}
-{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-45532821", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
-{"servico": "fiscal", "evento": "duplicada_ignorada", "evento_id": "743c9223-0fc8-4307-953c-eec930a6930b", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
+{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01", "evento_id": "fcce0f9e-29b5-4a9d-9b32-fa4941012afe"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "fcce0f9e-29b5-4a9d-9b32-fa4941012afe", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-repetida-01"}
+{"servico": "relay-outbox", "evento": "queda_simulada_antes_de_marcar", "evento_id": "fcce0f9e-29b5-4a9d-9b32-fa4941012afe"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "fcce0f9e-29b5-4a9d-9b32-fa4941012afe", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-repetida-01"}
+{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-15086232", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
+{"servico": "fiscal", "evento": "duplicada_ignorada", "evento_id": "fcce0f9e-29b5-4a9d-9b32-fa4941012afe", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
 {"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
-{"servico": "notificacoes", "evento": "duplicada_ignorada", "evento_id": "743c9223-0fc8-4307-953c-eec930a6930b", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
+{"servico": "notificacoes", "evento": "duplicada_ignorada", "evento_id": "fcce0f9e-29b5-4a9d-9b32-fa4941012afe", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
 --> notas emitidas para PED-0000000008: 1
 
 ==============================================================================
@@ -135,22 +135,22 @@ Execute na raiz com as dependências de ambas as POCs. Um adaptador local repass
 
 ```text
 $ python fluxo_integrado.py
-{"servico": "api-pedidos", "evento": "pedido_criado", "correlation_id": "aurora-integracao", "pedido_id": "PED-F3B854708D", "valor_total": "349.90"}
+{"servico": "api-pedidos", "evento": "pedido_criado", "correlation_id": "aurora-integracao", "pedido_id": "PED-68E8362E97", "valor_total": "349.90"}
 {"servico": "api-pedidos", "evento": "http", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 201}
-{"servico": "gateway", "evento": "encaminhado", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 201, "latencia_ms": 5.1}
-{"servico": "api-pedidos", "evento": "pedido_repetido", "correlation_id": "aurora-integracao", "pedido_id": "PED-F3B854708D"}
+{"servico": "gateway", "evento": "encaminhado", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 201, "latencia_ms": 6.4}
+{"servico": "api-pedidos", "evento": "pedido_repetido", "correlation_id": "aurora-integracao", "pedido_id": "PED-68E8362E97"}
 {"servico": "api-pedidos", "evento": "http", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 200}
-{"servico": "gateway", "evento": "encaminhado", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 200, "latencia_ms": 3.3}
-{"servico": "estoque", "evento": "reservado", "pedido_id": "PED-F3B854708D", "saldo": {"LIQ-0001": 4, "PAN-0420": 10, "FONE-0099": 1}}
-{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-F3B854708D", "correlation_id": "aurora-integracao", "evento_id": "273111a5-e20f-4fde-991b-72d6f412e271"}
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "273111a5-e20f-4fde-991b-72d6f412e271", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "aurora-integracao"}
-{"servico": "relay-outbox", "evento": "queda_simulada_antes_de_marcar", "evento_id": "273111a5-e20f-4fde-991b-72d6f412e271"}
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "273111a5-e20f-4fde-991b-72d6f412e271", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "aurora-integracao"}
-{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-60492053", "pedido_id": "PED-F3B854708D", "correlation_id": "aurora-integracao"}
-{"servico": "fiscal", "evento": "duplicada_ignorada", "evento_id": "273111a5-e20f-4fde-991b-72d6f412e271", "pedido_id": "PED-F3B854708D", "correlation_id": "aurora-integracao"}
-{"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-F3B854708D", "correlation_id": "aurora-integracao"}
-{"servico": "notificacoes", "evento": "duplicada_ignorada", "evento_id": "273111a5-e20f-4fde-991b-72d6f412e271", "pedido_id": "PED-F3B854708D", "correlation_id": "aurora-integracao"}
-PED-F3B854708D | 2 cliques | 1 autorização | 2 publicações | 1 nota de R$ 349.90 | 1 aviso
+{"servico": "gateway", "evento": "encaminhado", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 200, "latencia_ms": 3.8}
+{"servico": "estoque", "evento": "reservado", "pedido_id": "PED-68E8362E97", "saldo": {"LIQ-0001": 4, "PAN-0420": 10, "FONE-0099": 1}}
+{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-68E8362E97", "correlation_id": "aurora-integracao", "evento_id": "281734e8-2585-43fd-a03c-df483034566a"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "281734e8-2585-43fd-a03c-df483034566a", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "aurora-integracao"}
+{"servico": "relay-outbox", "evento": "queda_simulada_antes_de_marcar", "evento_id": "281734e8-2585-43fd-a03c-df483034566a"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "281734e8-2585-43fd-a03c-df483034566a", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "aurora-integracao"}
+{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-90874406", "pedido_id": "PED-68E8362E97", "correlation_id": "aurora-integracao"}
+{"servico": "fiscal", "evento": "duplicada_ignorada", "evento_id": "281734e8-2585-43fd-a03c-df483034566a", "pedido_id": "PED-68E8362E97", "correlation_id": "aurora-integracao"}
+{"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-68E8362E97", "correlation_id": "aurora-integracao"}
+{"servico": "notificacoes", "evento": "duplicada_ignorada", "evento_id": "281734e8-2585-43fd-a03c-df483034566a", "pedido_id": "PED-68E8362E97", "correlation_id": "aurora-integracao"}
+PED-68E8362E97 | 2 cliques | 1 autorização | 2 publicações | 1 nota de R$ 349.90 | 1 aviso
 ```
 
 ## O que a evidência mostra
