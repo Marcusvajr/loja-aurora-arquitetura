@@ -58,7 +58,7 @@ flowchart TB
     imp["Importação do catálogo (pipes and filters)"] --> cat
 ```
 
-*Figura 1 — Módulos do backend da Loja Aurora no estilo inicial. Fonte: projeto Loja Aurora.*
+*Figura 1 — Módulos do backend da Loja Aurora no estilo inicial. Fonte: elaboração do projeto com apoio de IA.*
 
 **Leitura textual da figura:** o site, o aplicativo e o marketplace entram pelo gateway, que encaminha para Catálogo, Carrinho e Pedidos. Os oito módulos ficam numa única implantação, mas cada um tem seu próprio esquema no banco. As setas cheias são chamadas síncronas por interface interna: Pedidos reserva e libera estoque e autoriza e estorna pagamentos, e Carrinho consulta preço e disponibilidade no Catálogo. As setas tracejadas são eventos internos: Pedidos avisa Nota fiscal, Notificações e Entrega quando o pedido é confirmado, e Estoque avisa o Catálogo quando o saldo muda. Pagamentos, Entrega e Nota fiscal são os únicos módulos que falam com sistemas externos. A importação do catálogo é um pipeline à parte que grava no módulo de Catálogo.
 
@@ -97,7 +97,7 @@ flowchart TB
     f5 -. rejeição .-> rej
 ```
 
-*Figura 2 — Importação do catálogo como pipes and filters. Fonte: projeto Loja Aurora.*
+*Figura 2 — Importação do catálogo como pipes and filters. Fonte: elaboração do projeto com apoio de IA.*
 
 **Leitura textual da figura:** o arquivo do fornecedor passa por seis filtros. O primeiro lê o arquivo e converte cada linha em um registro padrão, qualquer que seja o formato de origem. O segundo valida SKU, EAN, preço e campos obrigatórios. O terceiro normaliza unidades, categoria e texto. O quarto enriquece o item com imagens e dimensões usadas no cálculo de frete. O quinto remove duplicados. O sexto publica no módulo de Catálogo. Do segundo ao quinto filtro, um item recusado vai para o registro de rejeições, com a etapa, a linha do arquivo e o motivo.
 

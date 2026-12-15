@@ -69,3 +69,7 @@ Em Linux ou macOS, use `python3 -m venv .venv` e substitua o caminho do executá
 | [Miniaturas](poc/3-implantacao/evidencia.md) | 7 testes. Uma foto de 1.600 × 1.200 gerou WebP de 256 × 192. O arquivo corrompido foi para a DLQ | Handler chamado localmente com S3 e SQS no Moto |
 
 Os 38 testes verificam comportamento. As propostas de infraestrutura, prazos, capacidade, SLOs e custo dependem de validação em ambiente representativo. A POC 3 segue a opção B. Não houve implantação na AWS.
+
+## Uso de inteligência artificial
+
+Claude e ChatGPT com Codex auxiliaram na elaboração e revisão dos textos, diagramas, contratos e código, além da criação e execução dos testes das provas de conceito.
