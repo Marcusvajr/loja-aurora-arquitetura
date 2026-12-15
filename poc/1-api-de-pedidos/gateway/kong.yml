@@ -1,0 +1,29 @@
+# Exemplo parcial de rota e plugins. A POC executa politicas.yaml em Python.
+# Não implantar sem credenciais, autorização por método, mTLS e contador compartilhado.
+_format_version: "3.0"
+services:
+  - name: api-pedidos
+    url: http://api-pedidos:8001
+    connect_timeout: 2000
+    read_timeout: 2000
+    routes:
+      - name: pedidos
+        paths: ["/v1/pedidos"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          claims_to_verify: ["exp"]
+      - name: acl
+        config:
+          allow: ["pedidos-escrita", "pedidos-leitura"]
+      - name: rate-limiting
+        config:
+          minute: 600
+          policy: local
+          limit_by: consumer
+      - name: correlation-id
+        config:
+          header_name: X-Correlation-ID
+          generator: uuid
+          echo_downstream: true

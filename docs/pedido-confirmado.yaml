@@ -1,0 +1,96 @@
+asyncapi: 3.1.0
+info:
+  title: Evento PedidoConfirmado - Loja Aurora
+  version: 1.0.0
+  description: |
+    Contrato do evento publicado pelo serviço de Pedidos quando a SAGA de fechamento termina com
+    estoque reservado e pagamento autorizado. Consumidores da POC: Fiscal (nota fiscal) e
+    Notificações. Entrega pelo menos uma vez: todo consumidor deve ser idempotente por evento_id.
+    Regras de evolução na versão 1: só campos opcionais novos; consumidores ignoram campos
+    desconhecidos. Mudança incompatível gera PedidoConfirmado.v2 publicado em paralelo.
+    LGPD: o evento não carrega nome, CPF, e-mail nem telefone; quem precisa desses dados consulta o
+    módulo de Clientes por API com escopo próprio.
+channels:
+  pedidoConfirmado:
+    address: aurora.pedidos.pedido-confirmado.v1
+    description: Canal lógico. A POC usa o tópico SNS aurora-pedidos-pedido-confirmado-v1 e uma fila SQS com DLQ por consumidor.
+    messages:
+      PedidoConfirmadoV1:
+        $ref: '#/components/messages/PedidoConfirmadoV1'
+operations:
+  publicarPedidoConfirmado:
+    action: send
+    channel:
+      $ref: '#/channels/pedidoConfirmado'
+    summary: Publicado pelo relay de outbox do serviço de Pedidos.
+  consumirParaNotaFiscal:
+    action: receive
+    channel:
+      $ref: '#/channels/pedidoConfirmado'
+    summary: Fila aurora-fiscal-pedido-confirmado (DLQ após 3 recebimentos).
+  consumirParaNotificacao:
+    action: receive
+    channel:
+      $ref: '#/channels/pedidoConfirmado'
+    summary: Fila aurora-notificacoes-pedido-confirmado (DLQ após 3 recebimentos).
+components:
+  messages:
+    PedidoConfirmadoV1:
+      name: PedidoConfirmado
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/PedidoConfirmadoV1'
+      examples:
+        - payload:
+            evento_id: 8b0d5f8e-3a51-4c5e-9d0c-1f2a3b4c5d6e
+            tipo: PedidoConfirmado
+            versao: 1
+            ocorrido_em: '2026-12-15T10:00:00Z'
+            correlation_id: demo-clique-duplo-01
+            produtor: servico-pedidos
+            dados:
+              pedido_id: PED-30BB7CFE0D
+              cliente_id: CLI-1001
+              canal: app
+              itens:
+                - { sku: LIQ-0001, quantidade: 1, preco_unitario: '349.90' }
+              valor_total: '349.90'
+              autorizacao_pagamento: AUT-77Q1
+              endereco_entrega: { cep: '30130-000', cidade: Belo Horizonte, uf: MG }
+  schemas:
+    PedidoConfirmadoV1:
+      type: object
+      required: [evento_id, tipo, versao, ocorrido_em, correlation_id, produtor, dados]
+      properties:
+        evento_id: { type: string, format: uuid, description: Chave de idempotência do consumidor. }
+        tipo: { const: PedidoConfirmado }
+        versao: { const: 1 }
+        ocorrido_em: { type: string, format: date-time }
+        correlation_id: { type: string, minLength: 1 }
+        produtor: { const: servico-pedidos }
+        dados:
+          type: object
+          required: [pedido_id, cliente_id, canal, itens, valor_total, autorizacao_pagamento, endereco_entrega]
+          properties:
+            pedido_id: { type: string, pattern: '^PED-[A-F0-9]{10}$', description: Chave de partição e de ordenação. }
+            cliente_id: { type: string }
+            canal: { type: string, enum: [site, app, marketplace] }
+            itens:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [sku, quantidade, preco_unitario]
+                properties:
+                  sku: { type: string }
+                  quantidade: { type: integer, minimum: 1 }
+                  preco_unitario: { type: string, pattern: '^\d+\.\d{2}$' }
+            valor_total: { type: string, pattern: '^\d+\.\d{2}$' }
+            autorizacao_pagamento: { type: string }
+            endereco_entrega:
+              type: object
+              required: [cep, cidade, uf]
+              properties:
+                cep: { type: string, pattern: '^\d{5}-\d{3}$' }
+                cidade: { type: string }
+                uf: { type: string, pattern: '^[A-Z]{2}$' }

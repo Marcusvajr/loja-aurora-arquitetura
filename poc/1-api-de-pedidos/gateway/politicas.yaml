@@ -1,0 +1,14 @@
+# Configuração declarativa do gateway (equivalente reduzido ao kong.yml).
+# Mudança de política = mudança neste arquivo, revisada em pull request.
+upstream: http://127.0.0.1:8001
+rotas:
+  - metodo: POST
+    caminho: /v1/pedidos
+    escopo: pedidos:escrita
+  - metodo: GET
+    caminho: /v1/pedidos/
+    escopo: pedidos:leitura
+limite_de_trafego:
+  # por cliente (claim "sub" do token). Valores baixos para a demonstração.
+  requisicoes: 5
+  janela_segundos: 10
