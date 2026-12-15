@@ -1,8 +1,8 @@
 # Loja Aurora · Arquitetura do backend
 
-Trabalho final da disciplina **Arquitetura de Back End** (pós-graduação em Arquitetura de Software Distribuído, PUC Minas, prof. Marco Mendes).
+Projeto integrador de **Arquitetura de Back-End** da pós-graduação em Desenvolvimento Web Full Stack da PUC Minas. [Enunciado e critérios do professor Marco Mendes](https://marco-mendes.github.io/arquitetura-software/projeto-integrador/).
 
-O repositório propõe a nova arquitetura do backend da Loja Aurora, uma loja online que hoje usa uma aplicação única para o site, o aplicativo e um marketplace parceiro. A proposta parte dos seis incidentes do último ano e tem três partes: um documento de arquitetura em sete partes, seis ADRs e três provas de conceito.
+O problema da Loja Aurora aparece em situações como o clique duplo que gerou duas autorizações de pagamento e a indisponibilidade da transportadora que parou vendas por 40 minutos. A proposta trata esses incidentes em três momentos. Primeiro, registrar a intenção de compra uma única vez. Depois, reservar estoque e autorizar o pagamento. Por fim, deixar nota fiscal, entrega e notificações seguirem no próprio ritmo.
 
 ## Resumo da arquitetura
 
@@ -38,7 +38,7 @@ O repositório propõe a nova arquitetura do backend da Loja Aurora, uma loja on
 
 ## Provas de conceito
 
-Todas em Python 3.11 ou mais recente, sem Docker e sem conta na AWS. Cada pasta tem um `README.md` com os comandos e um `evidencia.md` com a saída copiada do terminal.
+Validadas com Python 3.13.17 no Windows, sem Docker e sem conta na AWS. Cada pasta tem um `README.md` com os comandos e um `evidencia.md` com a saída copiada do terminal.
 
 | POC | O que mostra | Pasta |
 | --- | --- | --- |
@@ -46,18 +46,26 @@ Todas em Python 3.11 ou mais recente, sem Docker e sem conta na AWS. Cada pasta 
 | 2 · Fechamento de pedido | SAGA com pagamento recusado e estoque liberado, disjuntor aberto, compensação em `requer_intervencao`, mensagem repetida com uma só nota fiscal e mensagem inválida na DLQ | [poc/2-fechamento-de-pedido](poc/2-fechamento-de-pedido/) |
 | 3 · Implantação (opção B) | Função acionada por evento simulada pelo Moto, com miniatura gerada e mensagem na DLQ | [poc/3-implantacao](poc/3-implantacao/) |
 
-Para rodar todas as POCs de uma vez:
+### Como reproduzir a revisão
 
-```bash
-cd poc/1-api-de-pedidos && python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && python -m pytest && python demo.py
+Na raiz do repositório, em PowerShell com Python 3.13, deixe as portas 8000 e 8001 livres. Os comandos usam o interpretador do ambiente virtual diretamente.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r poc/1-api-de-pedidos/requirements.txt -r poc/2-fechamento-de-pedido/requirements.txt -r poc/3-implantacao/requirements.txt
+.\.venv\Scripts\python.exe verificar.py
 ```
 
-No Windows (PowerShell), troque `. .venv/bin/activate` por `.venv\Scripts\Activate.ps1`. Repita nas pastas das POCs 2 e 3.
+Em Linux ou macOS, use `python3 -m venv .venv` e substitua o caminho do executável por `.venv/bin/python`. O [verificador](verificar.py) roda cada suíte em processo próprio, executa as demonstrações e termina com o [ensaio integrado](fluxo_integrado.py). Qualquer falha de comando interrompe a sequência.
 
-## Suposições
+| Evidência | Resultado da execução local | Limite |
+| --- | --- | --- |
+| [API e gateway](poc/1-api-de-pedidos/evidencia.md) | 15 testes. Dez chamadas concorrentes na API criaram um único pedido | Gateway em Python, JWT local e SQLite em memória |
+| [Fechamento e ensaio integrado](poc/2-fechamento-de-pedido/evidencia.md) | 16 testes. No ensaio adicional, dois cliques e duas publicações resultaram em uma autorização, uma nota e um aviso | Adaptador local entre POCs, estoque e pagamentos simulados, SNS e SQS padrão no Moto |
+| [Miniaturas](poc/3-implantacao/evidencia.md) | 7 testes. Uma foto de 1.600 × 1.200 gerou WebP de 256 × 192. O arquivo corrompido foi para a DLQ | Handler chamado localmente com S3 e SQS no Moto |
 
-Os números que não vêm do enunciado (por exemplo, visualizações por pedido, acerto da CDN e vazão por tarefa) estão marcados como **suposição** no texto e precisam ser confirmados com medição.
+Os 38 testes verificam comportamento. As propostas de infraestrutura, prazos, capacidade, SLOs e custo dependem de validação em ambiente representativo. A POC 3 segue a opção B. Não houve implantação na AWS.
 
 ## Uso de inteligência artificial
 
-Este trabalho usou o assistente de IA Claude (Anthropic) como apoio: leitura e organização do material da disciplina, rascunho dos textos e diagramas, escrita e execução do código e dos testes das POCs e revisão de consistência. As saídas registradas nos arquivos `evidencia.md` vieram de execuções reais dos programas. As decisões foram revisadas e validadas pelo autor, que é responsável pelo conteúdo entregue.
+Na primeira versão, o Claude (Anthropic) apoiou a organização dos materiais e a elaboração dos textos, diagramas, contratos, código e testes. Na revisão, o ChatGPT com Codex (OpenAI) comparou os arquivos com o enunciado, revisou os textos e as decisões, corrigiu implementações, acrescentou testes e executou as demonstrações. As evidências registram execuções locais com dados fictícios. Esta versão está em revisão pelo estudante, que deverá conferir os resultados, avaliar as hipóteses e validar as decisões antes da entrega.
