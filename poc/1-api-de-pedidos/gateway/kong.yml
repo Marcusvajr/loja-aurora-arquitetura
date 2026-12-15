@@ -1,4 +1,5 @@
-# Referência para produção (não executado na POC): mesma política no Kong em modo declarativo (DB-less).
+# Exemplo parcial de rota e plugins. A POC executa politicas.yaml em Python.
+# Não implantar sem credenciais, autorização por método, mTLS e contador compartilhado.
 _format_version: "3.0"
 services:
   - name: api-pedidos

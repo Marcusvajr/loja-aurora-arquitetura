@@ -2,7 +2,7 @@
 from pathlib import Path
 
 import yaml
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
@@ -13,4 +13,4 @@ _registro = Registry().with_resource("openapi", Resource.from_contents(ESPEC, de
 
 def validar(schema: str, dados: dict) -> None:
     """Levanta jsonschema.ValidationError se `dados` não cumprir o schema do contrato."""
-    Draft202012Validator({"$ref": f"openapi#/components/schemas/{schema}"}, registry=_registro).validate(dados)
+    Draft202012Validator({"$ref": f"openapi#/components/schemas/{schema}"}, registry=_registro, format_checker=FormatChecker()).validate(dados)

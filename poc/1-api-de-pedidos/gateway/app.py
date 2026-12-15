@@ -18,10 +18,11 @@ import time
 import uuid
 from pathlib import Path
 
-import httpx
+import httpx2 as httpx
 import jwt
 import yaml
 from fastapi import FastAPI, Request
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
 POLITICAS = yaml.safe_load((Path(__file__).parent / "politicas.yaml").read_text(encoding="utf-8"))
@@ -46,15 +47,17 @@ def registrar(evento: str, cid: str, **campos) -> None:
 class LimiteJanelaFixa:
     def __init__(self, requisicoes: int, janela: int):
         self.requisicoes, self.janela = requisicoes, janela
-        self._contagem: dict[tuple[str, int], int] = {}
+        self._contagem: dict[str, tuple[float, int]] = {}
         self._trava = threading.Lock()
 
     def permitir(self, cliente: str) -> tuple[bool, int]:
-        janela_atual = int(time.time() // self.janela)
         with self._trava:
-            chave = (cliente, janela_atual)
-            self._contagem[chave] = self._contagem.get(chave, 0) + 1
-            restante = self.requisicoes - self._contagem[chave]
+            agora = time.monotonic()
+            fim, n = self._contagem.get(cliente, (0, 0))
+            if agora >= fim:
+                fim, n = agora + self.janela, 0
+            self._contagem[cliente] = (fim, n + 1)
+            restante = self.requisicoes - n - 1
         return restante >= 0, max(restante, 0)
 
 
@@ -92,7 +95,10 @@ async def encaminhar(caminho: str, request: Request):
     if not autorizacao.startswith("Bearer "):
         return negar(401, "TOKEN_AUSENTE", "Envie Authorization: Bearer <token>.", cid, {"WWW-Authenticate": "Bearer"})
     try:
-        claims = jwt.decode(autorizacao[7:], SEGREDO, algorithms=["HS256"], audience="api-pedidos")
+        claims = jwt.decode(autorizacao[7:], SEGREDO, algorithms=["HS256"], audience="api-pedidos",
+                            options={"require": ["exp", "sub", "scope"]})
+        if not claims["sub"] or not isinstance(claims["scope"], str):
+            raise jwt.InvalidTokenError()
     except jwt.PyJWTError as e:
         return negar(401, "TOKEN_INVALIDO", f"Token rejeitado: {type(e).__name__}.", cid, {"WWW-Authenticate": "Bearer"})
 
@@ -107,12 +113,15 @@ async def encaminhar(caminho: str, request: Request):
     cabecalhos = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "idempotency-key")}
     cabecalhos["X-Correlation-ID"] = cid
     cabecalhos["X-Cliente-Id"] = claims["sub"]
+    if "pedidos:atendimento" in claims["scope"].split() and request.method == "GET":
+        cabecalhos["X-Atendimento"] = "1"
     inicio = time.perf_counter()
     try:
-        resp = cliente_http.request(request.method, caminho, content=await request.body(), headers=cabecalhos)
+        resp = await run_in_threadpool(cliente_http.request, request.method, caminho,
+                                       content=await request.body(), headers=cabecalhos)
     except httpx.HTTPError:
         return negar(504, "UPSTREAM_INDISPONIVEL", "A API de Pedidos não respondeu no prazo.", cid)
-    registrar("encaminhado", cid, metodo=request.method, caminho=caminho, cliente=claims["sub"],
+    registrar("encaminhado", cid, metodo=request.method, caminho=caminho,
               status=resp.status_code, latencia_ms=round((time.perf_counter() - inicio) * 1000, 1))
     repassar = {k: v for k, v in resp.headers.items() if k.lower() in ("content-type", "location", "idempotent-replayed", "x-correlation-id")}
     repassar["X-RateLimit-Remaining"] = str(restante)

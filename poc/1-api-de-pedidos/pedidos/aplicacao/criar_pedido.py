@@ -31,6 +31,8 @@ class CriarPedido:
 
     def executar(self, chave_idempotencia: str, cliente_id: str, canal: str, itens: list[dict]) -> ResultadoCriacao:
         impressao = _impressao_digital({"cliente_id": cliente_id, "canal": canal, "itens": itens})
+        # A chave de outra conta não pode causar conflito nem recuperar este pedido.
+        chave_idempotencia = _impressao_digital({"cliente": cliente_id, "chave": chave_idempotencia})
         with self.repositorio.transacao():
             existente = self.repositorio.buscar_por_chave(chave_idempotencia)
             if existente:

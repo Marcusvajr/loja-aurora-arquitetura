@@ -7,10 +7,11 @@ import sys
 import time
 import uuid
 
-import httpx
+import httpx2 as httpx
 
-os.environ.setdefault("GATEWAY_JWT_SECRET", secrets.token_hex(32))
-AMB = {**os.environ, "PYTHONUNBUFFERED": "1"}
+os.environ.update(GATEWAY_JWT_SECRET=secrets.token_hex(32), PEDIDOS_DB=":memory:",
+                  PEDIDOS_UPSTREAM="http://127.0.0.1:8001", PYTHONUTF8="1")
+AMB = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
 GW = "http://127.0.0.1:8000"
 
 
@@ -52,9 +53,9 @@ gw = subir("gateway.app:app", 8000, "gateway.log")
 try:
     esperar("http://127.0.0.1:8001/health/ready")
     esperar(GW + "/v1/pedidos")
-    t_app = token("app-movel", "pedidos:leitura pedidos:escrita")
-    t_leitura = token("painel-atendimento", "pedidos:leitura")
-    t_mkt = token("marketplace-parceiro", "pedidos:leitura pedidos:escrita")
+    t_app = token("CLI-1001", "pedidos:leitura pedidos:escrita")
+    t_leitura = token("painel-atendimento", "pedidos:leitura pedidos:atendimento")
+    t_outro = token("CLI-1002", "pedidos:leitura")
 
     mostrar("1. Sem token -> 401", httpx.post(GW + "/v1/pedidos", json=CORPO))
     mostrar("2. Token sem escopo pedidos:escrita -> 403",
@@ -73,15 +74,20 @@ try:
 
     mostrar("6. Regra de domínio violada (quantidade 50) -> 422",
             httpx.post(GW + "/v1/pedidos", json={**CORPO, "itens": [{"sku": "LIQ-0001", "quantidade": 50, "preco_unitario": "349.90"}]},
-                       headers={"Authorization": f"Bearer {t_mkt}", "Idempotency-Key": str(uuid.uuid4())}))
+                       headers={"Authorization": f"Bearer {t_app}", "Idempotency-Key": str(uuid.uuid4())}))
 
-    print("\n### 7. Rajada de 7 consultas do marketplace (limite: 5 por 10 s, já usou 1)")
+    print("\n### 7. Rajada de 7 consultas do cliente (limite de 5 por 10 s)")
     ultimo = None
     for i in range(7):
-        r = httpx.get(GW + f"/v1/pedidos/{r1.json()['id']}", headers={"Authorization": f"Bearer {t_mkt}"})
+        r = httpx.get(GW + f"/v1/pedidos/{r1.json()['id']}", headers={"Authorization": f"Bearer {t_app}"})
         print(f"requisição {i + 1}: HTTP {r.status_code}  X-RateLimit-Remaining={r.headers.get('X-RateLimit-Remaining', '-')}  Retry-After={r.headers.get('Retry-After', '-')}")
         ultimo = r
     mostrar("Corpo da resposta 429", ultimo)
+    outro = httpx.get(GW + r1.headers["Location"], headers={"Authorization": f"Bearer {t_outro}",
+                                                            "X-Atendimento": "1", "X-Cliente-Id": "CLI-1001"})
+    mostrar("Consulta de outra conta com cabeçalhos externos ignorados -> 403", outro)
+    assert (r1.status_code, r2.status_code, ultimo.status_code, outro.status_code) == (201, 200, 429, 403)
+    assert r1.json()["id"] == r2.json()["id"]
 finally:
     time.sleep(0.3)
     gw.terminate(); api.terminate(); gw.wait(); api.wait()
