@@ -20,10 +20,12 @@ O ADR-003 definiu cinco serviços, mais o gateway e dois BFFs. Cada um precisa r
 
 | Alternativa | Picos e disponibilidade | Custo no período ocioso | Trabalho da equipe |
 | --- | --- | --- | --- |
-| EC2 | Grupos por zona, partida de máquinas | Base de máquinas ligadas | Atualizações do sistema |
-| EKS | Escala de pods e nós | Capacidade mínima e plano de controle | Versões e complementos |
-| ECS e Lambda | Réplicas para APIs e funções para lotes | Base contínua e lote por uso | Imagens, políticas e alarmes |
-| Tudo em Lambda | Escala por chamadas, partida a frio | Baixo sem invocações | Concorrência e conexões ao banco |
+| EC2 | Grupos por zona ampliam a capacidade conforme novas máquinas ficam prontas. | As instâncias mínimas continuam ligadas fora do pico. | A equipe atualiza o sistema operacional e as imagens das máquinas. |
+| EKS | Pods podem aumentar rapidamente se os nós tiverem capacidade livre. | A capacidade mínima e o plano de controle geram custo mesmo com pouco tráfego. | A equipe gerencia versões do cluster, rede e complementos. |
+| ECS e Lambda | Tarefas contínuas recebem pedidos e funções processam lotes de fotos por evento. | As réplicas mínimas têm custo contínuo. A geração de miniaturas varia com o uso. | A equipe mantém imagens, permissões e alarmes. O provedor administra os servidores. |
+| Tudo em Lambda | A concorrência cresce com as chamadas, mas a partida a frio pode afetar o p95. | Sem capacidade provisionada, o custo de execução cai nos períodos sem chamadas. | A equipe controla concorrência e conexões ao banco para evitar sobrecarga no pico. |
+
+Manter as APIs prontas reduz o risco de atraso no checkout, ao custo de réplicas ativas fora do pico. Para as miniaturas, o intervalo entre lotes favorece pagar por execução.
 
 ## Decisão
 

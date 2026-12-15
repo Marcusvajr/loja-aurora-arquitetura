@@ -20,10 +20,12 @@ Depois que o pedido é confirmado, Fiscal, Notificações e Entrega precisam rea
 
 | Alternativa | Independência dos consumidores | Ordem e repetição | Operação |
 | --- | --- | --- | --- |
-| Kafka | Grupo por consumidor | Ordem na partição e releitura | Planejar partições e retenção |
-| RabbitMQ | Fila por assinatura | Ordenar consumo exige cuidados | Dimensionar o broker |
-| SNS e SQS | Fila e DLQ por assinatura | Grupo FIFO e inbox | Gerenciar políticas e alarmes |
-| HTTP direto | Falha pode bloquear a origem | Repetição a cargo da aplicação | Sem broker, mais acoplamento |
+| Kafka | Cada grupo acompanha sua posição de leitura sem bloquear os demais. | A partição preserva a ordem por chave e permite releitura durante a retenção. | A equipe dimensiona partições e monitora retenção e atraso de leitura. |
+| RabbitMQ | Uma fila por assinatura separa o ritmo do Fiscal e das Notificações. | Concorrência e reentregas exigem cuidado para preservar a sequência por pedido. | Mesmo com serviço gerenciado, é preciso dimensionar o broker e acompanhar as filas. |
+| SNS e SQS | Cada assinatura recebe uma cópia em sua fila, com tentativas e DLQ próprias. | Na proposta, FIFO agrupa por pedido. A inbox evita repetir efeitos na reentrega. | A equipe administra permissões, retenção e alarmes, sem manter os servidores do broker. |
+| HTTP direto | O fechamento fica exposto à demora de cada sistema chamado. | A aplicação precisa guardar o que já entregou e controlar a ordem das tentativas. | Dispensa o broker, mas transfere a recuperação das chamadas para Pedidos. |
+
+O Fiscal precisa continuar de onde parou quando o emissor voltar. Uma fila dedicada atende a esse requisito. Se surgir a necessidade de reconstruir meses de histórico, a releitura oferecida por um log ganha peso.
 
 ## Decisão
 

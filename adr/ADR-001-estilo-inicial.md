@@ -19,10 +19,12 @@ A aplicação única da Loja Aurora atende site, aplicativo e marketplace com um
 
 | Alternativa | Contenção no pico | Alteração de regra | Operação |
 | --- | --- | --- | --- |
-| Camadas | Mesma base se a organização for só técnica | Pode atravessar várias camadas | Uma entrega |
-| Microkernel | Núcleo ainda compartilhado | Um plugin para variações previstas | Mantém o contrato dos plugins |
-| Serviços desde o início | Isola cargas por serviço | Entregas independentes | Exige coordenação remota |
-| Monólito modular | Cache e réplicas ajudam, CPU ainda compartilhada | Regra no módulo dono | Uma entrega com testes de fronteira |
+| Camadas | Busca e pedidos ainda disputam o banco se a separação for apenas no código. | A regra pode exigir mudanças na API, na aplicação e na persistência. | Uma única implantação simplifica a publicação, mas reúne mudanças de todos os times. |
+| Microkernel | Os plugins compartilham os recursos do núcleo. | Uma nova transportadora entra como plugin se a interface de frete já atender ao contrato. | É preciso manter os plugins compatíveis a cada mudança no núcleo. |
+| Serviços desde o início | A equipe pode aumentar a capacidade do catálogo sem replicar Pedidos. | Cada serviço pode ser publicado separadamente se os contratos forem compatíveis. | A equipe assume chamadas de rede, monitoramento e recuperação de falhas desde a primeira entrega. |
+| Monólito modular | Cache e réplicas reduzem leituras no banco principal, mas os módulos ainda disputam CPU. | Uma regra de reserva muda dentro de Estoque, preservando a interface usada por Pedidos. | Uma implantação atende aos três times. Testes de dependência ajudam a manter os módulos separados. |
+
+Para os três times, uma implantação inicial reduz o trabalho operacional. Se o catálogo continuar afetando o fechamento, separar os módulos com maior disputa passa a compensar o custo da rede.
 
 ## Decisão
 
