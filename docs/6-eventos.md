@@ -27,14 +27,14 @@ flowchart TB
     t1 --> qe["fila entrega"] --> ent["Entrega"]
     fis -->|"NotaFiscalEmitida.v1"| t2[["tópico pós-venda"]]
     ent -->|"PedidoDespachado.v1 · PedidoEntregue.v1"| t2
-    t2 -->|"NotaFiscalEmitida"| qe
+    t2 -->|"NotaFiscalEmitida.v1"| qe
     t2 --> qn
     t2 --> qp["fila pedidos"] --> ped
     est["Estoque"] -->|"EstoqueAlterado.v1"| t3[["tópico estoque"]]
     t3 --> qv["fila vitrine"] --> vit["Vitrine"]
 ```
 
-*Figura 1 — Eventos, tópicos e filas. Fonte: elaboração do projeto com apoio de IA.*
+*Figura 1 — Eventos, tópicos e filas. Fonte: projeto Loja Aurora.*
 
 **Leitura textual da figura:** existem três tópicos. No tópico de pedidos, o serviço de Pedidos publica a confirmação e o cancelamento, e cada consumidor (Fiscal, Notificações e Entrega) tem a própria fila assinando o tópico. No tópico de pós-venda, Fiscal publica a nota emitida e Entrega publica o despacho e a entrega. Notificações lê para avisar o cliente, Entrega recebe a nota emitida e Pedidos atualiza a situação. No tópico de estoque, o Estoque publica cada mudança de saldo e a Vitrine lê para atualizar a disponibilidade exibida.
 
@@ -96,6 +96,8 @@ A estratégia de entrega é **pelo menos uma vez**. A mesma mensagem pode reapar
 | Idempotência nas chamadas externas | Pós-venda | O emissor de NF-e recebe o mesmo pedido de emissão duas vezes | O `pedido_id` vai como identificador da nota no emissor, que recusa a duplicada |
 
 A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) mostra o *relay* caindo depois de publicar, o evento chegando duas vezes e o consumidor fiscal emitindo uma só nota.
+
+Na POC 2, a tabela de notas também exige que o `pedido_id` seja único. A chave da inbox evita processar duas vezes o mesmo `evento_id`. A restrição por pedido evita uma segunda nota se o produtor repetir a confirmação com outro `evento_id`. Essa regra vale para o cenário de uma nota por pedido da demonstração.
 
 Os tópicos FIFO também descartam duplicadas num intervalo de 5 minutos, mas isso não substitui a *inbox*: uma republicação depois de 5 minutos, ou uma reentrega por prazo de visibilidade esgotado, passaria.
 
