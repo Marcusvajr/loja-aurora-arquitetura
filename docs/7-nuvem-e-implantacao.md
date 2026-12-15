@@ -1,6 +1,5 @@
 # Parte 7 · Nuvem e implantação
 
-Esta parte define onde e como cada serviço roda, em que região e zonas, como os serviços seguem os doze fatores, a capacidade para o pico de 120 pedidos por minuto, a esteira de entrega com infraestrutura como código, o *rollout* e o *rollback*, e o custo, o *lock-in* e o plano de modernização pelos seis Rs. Os cenários guias são C1 (pico) e C4 (implantar sem coordenar com outros times).
 
 ## 7.1 Modelo de execução por serviço
 
@@ -9,7 +8,7 @@ A AWS foi escolhida como provedor porque oferece os serviços gerenciados usados
 | Componente | Modelo de execução | Serviço AWS | Por que |
 | --- | --- | --- | --- |
 | Gateway (Kong), BFFs, Vitrine, Pedidos, Estoque, Pagamentos | Contêiner gerenciado sem servidor para administrar (PaaS de contêiner) | ECS com Fargate | Carga contínua e síncrona; sem máquina virtual para manter |
-| Consumidores do Pós-venda (fiscal, entrega, notificações) | Contêiner que lê filas, com capacidade *spot* | ECS com Fargate Spot | Carga assíncrona: se a tarefa for interrompida, a mensagem volta para a fila |
+| Consumidores do Pós-venda (fiscal, entrega, notificações) | Base regular com tarefas extras interrompíveis | ECS com Fargate e Fargate Spot | Carga assíncrona: se a tarefa for interrompida, a mensagem volta para a fila |
 | Geração de miniaturas, importação do catálogo | Função acionada por evento (FaaS) | Lambda | Carga rara e em rajadas: paga só quando roda ([POC 3](../poc/3-implantacao/)) |
 | Bancos relacionais | Banco gerenciado (PaaS) | RDS PostgreSQL Multi-AZ | *Backup*, *failover* e atualização feitos pelo provedor |
 | Busca | Gerenciado | OpenSearch Service | Busca textual do catálogo |
@@ -22,41 +21,42 @@ A decisão de usar ECS com Fargate e Lambda, em vez de Kubernetes ou máquinas v
 
 ## 7.2 Regiões e zonas
 
-- **Região principal:** São Paulo (`sa-east-1`). Os clientes estão no Brasil, o que dá menor latência, e mantém os dados pessoais no país, o que simplifica a conversa sobre LGPD. A LGPD não proíbe transferência internacional, mas manter os dados aqui evita esse tema.
-- **Zonas:** todos os serviços rodam em pelo menos 2 réplicas, distribuídas em 3 zonas de disponibilidade. Os bancos RDS usam Multi-AZ, com réplica síncrona em outra zona e *failover* automático. A queda de uma zona inteira não para a venda.
-- **Recuperação de desastre:** sem segunda região ativa. Cópias de *backup* dos bancos e da configuração vão para uma segunda região (`us-east-1`) a cada 15 minutos. Se a região de São Paulo inteira cair, a meta é voltar em até 4 horas (RTO) perdendo no máximo 15 minutos de dados (RPO). Uma arquitetura ativa-ativa em duas regiões, como a da Netflix, custaria o dobro em infraestrutura e exigiria replicação de dados entre regiões, o que não se justifica para o porte da loja.
+- **Região principal.** São Paulo (`sa-east-1`), partindo da hipótese de que o público se concentra no Brasil. A latência precisa ser medida.
+- **Zonas.** A rede prevê três zonas. Em condições normais, cada serviço contínuo usa pelo menos duas tarefas em zonas distintas. A terceira recebe capacidade adicional no pico. RDS Multi-AZ mantém uma instância em espera em outra zona. A equipe deve verificar a troca de instância e o tempo de recuperação em simulações de falha.
+- **Recuperação de desastre.** Proponho cópias criptografadas em uma segunda região, sem mantê-la ativa. O objetivo é recuperar a operação em até quatro horas (RTO) e perder no máximo quinze minutos de dados (RPO). Para isso, é necessário monitorar o atraso da replicação e testar restaurações. O uso de `us-east-1` no desenho depende da avaliação prévia da transferência internacional e dos controles de proteção de dados. A região principal no Brasil, sozinha, não resolve essa questão.
 
 ```mermaid
 flowchart TB
-    usuarios["Clientes, marketplace e coletores"] --> cf["CloudFront (CDN)"]
-    cf --> alb["Balanceador (ALB)"]
+    usuarios["Site e aplicativo"] --> cf["CloudFront (CDN)"]
+    cf --> alb["ALB da web"]
+    parceiros["Marketplace e coletores"] --> mtls["Entrada mTLS do gateway"]
+    mtls --> t1
+    mtls --> t2
     subgraph regiao["Região sa-east-1"]
         alb
         subgraph az1["Zona A"]
-            t1["Tarefas Fargate<br/>(1 réplica de cada serviço)"]
+            t1["Tarefas Fargate (1 réplica de cada serviço)"]
             db1[("RDS principal")]
         end
         subgraph az2["Zona B"]
-            t2["Tarefas Fargate<br/>(1 réplica de cada serviço)"]
+            t2["Tarefas Fargate (1 réplica de cada serviço)"]
             db2[("RDS em espera")]
         end
         subgraph az3["Zona C"]
             t3["Tarefas extras no pico"]
         end
-        gerenciados["SNS · SQS · Lambda · ElastiCache · OpenSearch<br/>(multi-zona pelo provedor)"]
+        gerenciados["SNS · SQS · Lambda · ElastiCache · OpenSearch (multi-zona pelo provedor)"]
     end
     alb --> t1
     alb --> t2
     alb --> t3
     db1 -. replicação síncrona .-> db2
-    regiao -. backup a cada 15 min .-> dr[("Região us-east-1<br/>só backups")]
+    regiao -. cópia sujeita a validação .-> dr[("Região us-east-1 · só backups")]
 ```
-
-**Texto alternativo:** diagrama de implantação. Os usuários chegam pela CDN ao balanceador na região de São Paulo. O balanceador distribui para tarefas Fargate nas zonas A, B e C. O banco principal fica na zona A, com réplica síncrona em espera na zona B. Os serviços gerenciados são multi-zona. Os backups vão para a região us-east-1.
 
 *Figura 1 — Implantação em uma região com três zonas. Fonte: autor.*
 
-**Leitura textual da figura:** o tráfego entra pela CDN e chega ao balanceador da região de São Paulo. Cada serviço tem uma réplica na zona A e outra na zona B, e no pico ganha réplicas extras, inclusive na zona C. O banco principal fica na zona A e replica de forma síncrona para um banco em espera na zona B, que assume se a zona A cair. SNS, SQS, Lambda, Redis e OpenSearch já são distribuídos entre zonas pelo provedor. Uma cópia dos *backups* vai para outra região, usada só em desastre.
+**Leitura textual da figura:** o tráfego web entra pela CDN e chega ao balanceador da região de São Paulo. Cada serviço tem uma réplica na zona A e outra na zona B, e no pico ganha réplicas extras, inclusive na zona C. O banco principal fica na zona A e replica de forma síncrona para um banco em espera na zona B, que assume se a zona A cair. SNS, SQS e Lambda são gerenciados. A equipe configura redundância entre zonas para Redis e OpenSearch. Uma cópia dos *backups* vai para outra região, usada só em desastre.
 
 ## 7.3 Doze fatores
 
@@ -83,23 +83,27 @@ Os números abaixo partem do enunciado e de suposições marcadas. Antes da Blac
 | --- | --- | --- |
 | Criação de pedidos | 120 por minuto | 2 |
 | Consultas de pedido (acompanhamento) | Suposição: 5 consultas por pedido | 10 |
-| Chamadas internas do fechamento | 3 chamadas por pedido (reservar, autorizar, eventualmente liberar) | 6 |
+| Chamadas internas do fechamento | 3 chamadas no sucesso (conferir preço, reservar e autorizar) | 6, sem compensações nem repetições |
 | Visualizações de produto | 60 mil por minuto (C1) | 1.000 na CDN |
 | Visualizações que chegam à Vitrine | Suposição: 90% atendidas pela CDN (cache de 60 s) | 100 |
+| Consultas de disponibilidade | Hipótese de 1 consulta por página, agregada pela CDN por SKU com até 2 s de cache e 3 s para projetar o evento | De 0 a 1.000 na origem, conforme a repetição dos SKUs |
 | Busca | Suposição: 1 busca a cada 5 visualizações, sem cache | 200 |
 
 | Serviço | Tarefa | Mínimo | Máximo | Regra de escala |
 | --- | --- | --- | --- | --- |
-| Gateway (Kong) | 0,5 vCPU, 1 GB | 2 | 6 | CPU acima de 60% |
-| Vitrine | 0,5 vCPU, 1 GB | 2 | 10 | CPU acima de 60% |
+| Gateway (Kong) | 0,5 vCPU, 1 GB | 2 | 16 | CPU acima de 60% |
+| Cada BFF | 0,5 vCPU, 1 GB | 2 | 16 | CPU acima de 60% |
+| Vitrine | 0,5 vCPU, 1 GB | 2 | 16 | CPU acima de 60% |
 | Pedidos | 0,5 vCPU, 1 GB | 2 | 6 | CPU acima de 60% |
 | Estoque | 0,5 vCPU, 1 GB | 2 | 4 | CPU acima de 60% |
 | Pagamentos | 0,25 vCPU, 0,5 GB | 2 | 4 | CPU acima de 60% |
-| Pós-venda (Fargate Spot) | 0,25 vCPU, 0,5 GB | 1 | 6 | Mais de 100 mensagens na fila |
+| Pós-venda (Spot só na expansão) | 0,25 vCPU, 0,5 GB | 2 | 6 | Mais de 100 mensagens na fila |
 
-**Suposição de vazão por tarefa:** 100 requisições por segundo para uma tarefa de 0,5 vCPU servindo leitura com cache. Com essa suposição, a Vitrine precisa de 3 tarefas no pico, e o máximo de 10 dá uma folga de mais de 3 vezes. O volume do fechamento (menos de 20 requisições por segundo somando tudo) cabe no mínimo de 2 réplicas, que existe para alta disponibilidade e não por carga.
+**Estimativa com e sem acerto de cache.** Supondo 90% de acerto também na disponibilidade, a Vitrine recebe 100 leituras de produto, 100 de saldo, 200 buscas e 2 conferências de preço por segundo. Com a hipótese de 100 requisições por segundo por tarefa, são 402 ÷ 100, arredondadas para 5 tarefas. Se o cache de saldo não absorver nada, a demanda sobe para 1.302 e a conta aponta 14 tarefas. O gateway recebe ainda as 12 chamadas externas de criação e consulta, enquanto as duas conferências de preço são internas.
 
-**Escala programada:** na véspera da Black Friday, uma regra programada sobe os mínimos para a metade do máximo. A escala automática reage em minutos, e um pico súbito na abertura da promoção não pode esperar esse tempo.
+Esta conta dimensiona um ensaio, sem garantir a capacidade da loja. Uma busca pode custar mais que uma leitura de saldo. Antes da campanha, é preciso medir o perfil misto com cache frio e quente, além das conexões de banco, do limite dos provedores e da perda de uma zona. O limite inicial de 16 tarefas também precisa dessa validação.
+
+**Escala programada.** Aquecer o cache e antecipar a capacidade com base no ensaio. Para o cenário sem acerto no saldo, iniciar com 14 tarefas na Vitrine e no gateway e distribuir os BFFs conforme a participação de cada canal. A escala por CPU cobre variações menores. Se o atraso dos eventos e do cache passar de 5 segundos, a Vitrine deve sinalizar disponibilidade a confirmar.
 
 ## 7.5 Esteira de entrega e infraestrutura como código
 
@@ -133,6 +137,8 @@ Os números abaixo partem do enunciado e de suposições marcadas. Antes da Blac
 
 **Banco de dados e *rollback*:** migrações seguem o padrão expandir e contrair. Primeiro a esteira acrescenta a coluna ou tabela nova, sem remover nada. A versão nova do código usa as duas formas. Só numa implantação seguinte, depois de confirmada, a forma antiga é removida. Assim, voltar o código para a versão anterior nunca encontra um banco incompatível.
 
+O Docker Swarm também distribuiria réplicas, mas exigiria administrar os nós e a disponibilidade dos gerentes. Com três times e sem equipe de infraestrutura, o ganho de controle não compensa esse trabalho inicial.
+
 **Equivalência com Kubernetes (opção A da POC 3, não executada):** se a loja um dia migrar para Kubernetes (gatilho no ADR-006), os mesmos conceitos viram: `Deployment` com `replicas: 2`, `readinessProbe` em `/health/ready`, `livenessProbe` em `/health/live`, `strategy: RollingUpdate` com `maxUnavailable: 0` e `kubectl rollout undo` para voltar à versão anterior.
 
 ## 7.7 Custo, *lock-in* e os seis Rs
@@ -143,7 +149,7 @@ Os números abaixo partem do enunciado e de suposições marcadas. Antes da Blac
 | --- | --- |
 | Tarefas Fargate ligadas o tempo todo (mínimo de 2 por serviço) | *Savings Plan* de 1 ano para a base de tarefas que nunca desliga |
 | Tarefas extras no pico | Sob demanda, só durante o pico |
-| Consumidores do Pós-venda | Fargate Spot, com desconto grande; a interrupção é tolerada porque a mensagem volta para a fila |
+| Consumidores do Pós-venda | Fargate Spot apenas para a capacidade extra; a interrupção é tolerada porque a mensagem volta para a fila |
 | RDS Multi-AZ | Instâncias Graviton; réplica de leitura só se o p95 exigir |
 | Transferência de dados | CDN na frente do catálogo, que também reduz a carga |
 | Homologação | Desligada fora do horário comercial por uma regra programada |
@@ -158,7 +164,7 @@ O valor mensal deve ser estimado na calculadora da AWS a partir da tabela de cap
 | ECS Fargate | Médio: a definição da tarefa é específica | Os conceitos mapeiam para Kubernetes (seção 7.6) |
 | RDS PostgreSQL | Baixo: é PostgreSQL padrão | *Dump* e restauração |
 | SNS + SQS | Médio: a API é da AWS | Isolada atrás de uma interface no chassi (publicar e consumir); trocar por RabbitMQ ou Kafka muda só o adaptador |
-| Cognito | Médio: usuários e senhas ficam lá | Exportação de usuários; o padrão OIDC é o mesmo em outros provedores |
+| Cognito | Médio pela dependência do diretório | Migrar perfis e planejar a redefinição de credenciais. OIDC mantém a interface de login |
 
 A dependência é aceita em troca de não precisar de um time de infraestrutura. Os pontos de troca estão isolados em adaptadores.
 
@@ -167,7 +173,7 @@ A dependência é aceita em troca de não precisar de um time de infraestrutura.
 | Parte da aplicação atual | R | O que acontece |
 | --- | --- | --- |
 | Aplicação única durante a migração | Retain, depois Retire | Continua no ar atrás do gateway, perdendo rotas a cada fase do estrangulador (Parte 4), e é desligada no fim |
-| Banco atual compartilhado | Replatform | Na fase 0, migra para RDS PostgreSQL gerenciado, sem mudar o código, para ganhar *backup* e *failover* antes da separação |
+| Banco atual compartilhado | Replatform | Se o banco atual for compatível, migra na fase 0 para RDS PostgreSQL gerenciado, para ganhar *backup* e *failover* antes da separação |
 | Catálogo e busca | Refactor | Viram a Vitrine, com o código reorganizado e busca no OpenSearch |
 | Fechamento de pedido e estoque | Rebuild | Reescritos como Pedidos e Estoque, porque o modelo atual não tem SAGA, idempotência nem fronteira de dados |
 | Integração com transportadora e pagamento | Refactor | O código de chamada vira plugin atrás das portas da Parte 3 |
@@ -182,3 +188,7 @@ Rehost (mover a aplicação atual para máquinas virtuais na nuvem sem mudar nad
 - Material da disciplina, Módulo 6: padrões e decisões, caso real iFood.
 - WIGGINS, Adam. *The Twelve-Factor App*. Disponível em 12factor.net.
 - NIST SP 800-145, *The NIST Definition of Cloud Computing*.
+
+## Decisão registrada
+
+[ADR-006 — Modelo de execução](../adr/ADR-006-modelo-de-execucao.md) · [Caso iFood no material da disciplina](https://marco-mendes.github.io/arquitetura-software/modulo-6-nuvem/casos-reais/)

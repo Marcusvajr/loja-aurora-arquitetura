@@ -9,7 +9,7 @@ info:
     Regras de evolução na versão 1: só campos opcionais novos; consumidores ignoram campos
     desconhecidos. Mudança incompatível gera PedidoConfirmado.v2 publicado em paralelo.
     LGPD: o evento não carrega nome, CPF, e-mail nem telefone; quem precisa desses dados consulta o
-    serviço de Clientes com escopo próprio.
+    módulo de Clientes por API com escopo próprio.
 channels:
   pedidoConfirmado:
     address: aurora.pedidos.pedido-confirmado.v1
