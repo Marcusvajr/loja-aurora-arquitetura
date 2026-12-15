@@ -72,4 +72,4 @@ Os 38 testes verificam comportamento. As propostas de infraestrutura, prazos, ca
 
 ## Uso de inteligência artificial
 
-Claude e ChatGPT com Codex auxiliaram na elaboração e revisão dos textos, diagramas, contratos e código, além da criação e execução dos testes das provas de conceito.
+Ferramentas de IA auxiliaram na elaboração e revisão dos textos, diagramas, contratos e código, além da criação e execução dos testes das provas de conceito.
