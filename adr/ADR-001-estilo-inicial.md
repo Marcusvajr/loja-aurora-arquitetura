@@ -2,7 +2,7 @@
 
 **Estado:** substituída pelo [ADR-003](ADR-003-decomposicao-em-servicos.md) na parte que trata da unidade de implantação. A organização por módulos e as regras de fronteira continuam valendo.
 
-**Data:** 2026-12-15
+**Data:** 2026-12-14
 
 ## Contexto
 
@@ -17,16 +17,18 @@ A aplicação única da Loja Aurora atende site, aplicativo e marketplace com um
 
 ## Alternativas
 
-1. **Manter camadas horizontais (situação atual reorganizada).** Simples, mas a camada de dados continua única e uma regra nova atravessa as camadas de todas as capacidades. Não resolve I1 nem C4.
-2. **Microkernel.** Bom para variações previstas, como novos provedores de pagamento. Como estilo do sistema inteiro, coloca catálogo, pedidos e estoque no núcleo, que cresce a cada mudança.
-3. **Microsserviços desde o início.** Separa a carga e dá autonomia aos times, mas cria oito ou mais unidades de implantação, chamadas remotas e consistência eventual antes de a equipe ter medido onde a separação é necessária.
-4. **Monólito modular.** Uma implantação com módulos por capacidade, esquema próprio por módulo e interfaces internas verificadas por ferramenta.
+| Alternativa | Contenção no pico | Alteração de regra | Operação |
+| --- | --- | --- | --- |
+| Camadas | Mesma base se a organização for só técnica | Pode atravessar várias camadas | Uma entrega |
+| Microkernel | Núcleo ainda compartilhado | Um plugin para variações previstas | Mantém o contrato dos plugins |
+| Serviços desde o início | Isola cargas por serviço | Entregas independentes | Exige coordenação remota |
+| Monólito modular | Cache e réplicas ajudam, CPU ainda compartilhada | Regra no módulo dono | Uma entrega com testes de fronteira |
 
 ## Decisão
 
 Adotar o **monólito modular** como estilo inicial, com camadas dentro de cada módulo e microkernel nos adaptadores de pagamento e transportadora.
 
-O caso do **Prime Video** é o argumento central. A equipe de monitoramento de transmissões desenhou o serviço como componentes *serverless* distribuídos, orquestrados por Step Functions e trocando dados pelo S3. A arquitetura bateu em um limite de escala com cerca de 5% da carga esperada, e o custo vinha justamente da comunicação entre as partes. Quando a equipe juntou tudo em um único processo, o custo de infraestrutura caiu mais de 90%. A lição para a Loja Aurora é que distribuir antes de medir troca um problema conhecido (o banco compartilhado) por outros que a equipe ainda não sabe operar: rede, falha parcial e consistência entre serviços. O monólito modular resolve a causa do I1, que é a falta de fronteira de dados, sem pagar esse custo agora.
+O caso do **Prime Video** é o argumento central. A equipe de monitoramento de transmissões desenhou o serviço como componentes *serverless* distribuídos, orquestrados por Step Functions e trocando dados pelo S3. A arquitetura bateu em um limite de escala com cerca de 5% da carga esperada, e o custo vinha justamente da comunicação entre as partes. Quando a equipe juntou tudo em um único processo, o custo de infraestrutura caiu mais de 90%. A lição para a Loja Aurora é que distribuir antes de medir troca um problema conhecido (o banco compartilhado) por outros que a equipe ainda não sabe operar: rede, falha parcial e consistência entre serviços. Os esquemas deixam claro quem pode alterar cada dado. A disputa pelos mesmos recursos físicos ainda depende de cache, réplicas e, se preciso, separação física.
 
 O caso não prova que monólito é sempre melhor. O próprio artigo do Prime Video diz que a primeira versão distribuída foi uma boa escolha para construir rápido. O que ele mostra é que a unidade de implantação deve seguir uma necessidade medida, e por isso este ADR já define o gatilho de revisão.
 
@@ -39,9 +41,10 @@ O caso não prova que monólito é sempre melhor. O próprio artigo do Prime Vid
 
 ## Evidências
 
+- [Caso Prime Video no Módulo 1](https://marco-mendes.github.io/arquitetura-software/modulo-1-visao-geral/casos-reais/) e [aplicação à Loja Aurora](../docs/2-estilo-e-estrutura.md).
 - A [POC 1](../poc/1-api-de-pedidos/) implementa o módulo de Pedidos em camadas, com o domínio sem dependência de framework.
-- A esteira executa o `import-linter` e falha quando um módulo importa código interno de outro.
-- Métrica de latência p95 por módulo, que mostra se um módulo isolado ainda sofre com a carga dos outros.
+- Verificação proposta para a esteira de produção com `import-linter`, ainda fora das POCs.
+- Medição planejada de p95 por módulo para verificar se um módulo isolado ainda sofre com a carga dos outros.
 
 ## Revisão
 
@@ -51,4 +54,4 @@ Reavaliar quando ocorrer qualquer um destes eventos:
 - um time precisar implantar mais de uma vez por semana e for bloqueado pela implantação de outro time;
 - um módulo precisar de um modelo de execução diferente, como função acionada por evento.
 
-A análise da Parte 4 concluiu que a diferença de carga entre catálogo e pedidos no pico (cerca de 500 visualizações para cada pedido) e a falha externa do incidente I4 justificam separar algumas partes em serviços. Isso levou ao [ADR-003](ADR-003-decomposicao-em-servicos.md).
+A análise da Parte 4 concluiu que a diferença de carga entre catálogo e pedidos no pico (hipótese de 500 visualizações para cada pedido) e a falha externa do incidente I4 justificam separar algumas partes em serviços. Isso levou ao [ADR-003](ADR-003-decomposicao-em-servicos.md).
