@@ -64,7 +64,7 @@ flowchart LR
     backend -.->|"e-mail e push"| cliente
 ```
 
-*Figura 1 — Contexto do backend da Loja Aurora. Fonte: elaboração do projeto com base no enunciado e apoio de IA.*
+*Figura 1 — Contexto do backend da Loja Aurora. Fonte: enunciado do projeto integrador, adaptado para a Loja Aurora.*
 
 **Leitura textual da figura:** no centro está o backend que será redesenhado, com as oito capacidades em escopo. Quatro atores o usam: o cliente, pelo site e pelo aplicativo, para navegar, comprar e acompanhar pedidos; o atendimento, para consultar e corrigir pedidos; a operação logística, pelos coletores do centro de distribuição, para separar e expedir; e o marketplace parceiro, que publica ofertas e envia pedidos. O backend depende de três sistemas externos: o provedor de pagamento, a transportadora e o emissor de nota fiscal. O backend também envia notificações ao cliente.
 

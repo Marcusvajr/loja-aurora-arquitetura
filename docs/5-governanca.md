@@ -64,7 +64,7 @@ flowchart LR
     bffm --> api
 ```
 
-*Figura 1 — Gateway e BFFs. Fonte: elaboração do projeto com apoio de IA.*
+*Figura 1 — Gateway e BFFs. Fonte: projeto Loja Aurora.*
 
 **Leitura textual da figura:** todo tráfego externo passa pelo gateway, que aplica identidade, escopo, limite e correlação. O site vai para o BFF Web e o aplicativo para o BFF Móvel. Os BFFs juntam dados de Vitrine e Pedidos no formato de cada tela. O marketplace não tem BFF: ele usa a API pública com o contrato do `openapi.yaml`.
 
