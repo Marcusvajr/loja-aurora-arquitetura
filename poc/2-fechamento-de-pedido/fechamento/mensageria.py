@@ -51,7 +51,8 @@ class RelayOutbox:
         n = 0
         for evento_id, topico, evento in self.banco.pendentes_outbox():
             self.mensageria.publicar(evento)
-            registrar("relay-outbox", "publicado", evento_id=evento_id, topico=topico)
+            registrar("relay-outbox", "publicado", evento_id=evento_id, topico=topico,
+                      correlation_id=json.loads(evento)["correlation_id"])
             n += 1
             if falhar_antes_de_marcar:
                 registrar("relay-outbox", "queda_simulada_antes_de_marcar", evento_id=evento_id)

@@ -25,13 +25,15 @@ sequenceDiagram
         REL->>SNS: publica PedidoConfirmado.v1
         SNS-->>NF: fila SQS do fiscal (DLQ após 3 recebimentos)
         NF->>NF: inbox por evento_id + emite NF (mesma transação)
-    else recusado ou indisponível
+    else prazo expirado sem confirmação
+        SAGA->>DB: requer_intervencao (manter reserva)
+    else recusado ou indisponibilidade conhecida
         SAGA->>EST: liberar itens (compensação)
         SAGA->>DB: situacao=cancelado
     end
 ```
 
-**Texto alternativo:** diagrama de sequência da SAGA. O orquestrador reserva o estoque e pede a autorização do pagamento. Se o pagamento é autorizado, o pedido é confirmado e o evento é gravado no outbox na mesma transação; o relay publica o evento no tópico e o consumidor fiscal emite uma única nota por evento. Se o pagamento é recusado ou está indisponível, o orquestrador libera o estoque e cancela o pedido.
+**Texto alternativo:** diagrama de sequência da SAGA. O orquestrador reserva o estoque e pede a autorização do pagamento. Se o pagamento é autorizado, o pedido é confirmado e o evento é gravado no outbox na mesma transação; o relay publica o evento no tópico e o consumidor fiscal emite uma única nota por evento. Uma recusa ou indisponibilidade conhecida libera o estoque. Uma autorização sem resposta mantém a reserva para conciliação.
 
 *Figura 1 — Fluxo da POC 2. Fonte: autor.*
 
@@ -47,33 +49,37 @@ sequenceDiagram
 │   ├── mensageria.py          tópico SNS, filas SQS com DLQ e relay do outbox
 │   ├── consumidores.py        consumidores idempotentes (inbox) de nota fiscal e notificação
 │   └── montagem.py            monta o sistema para a demonstração e os testes
-├── tests/test_fechamento.py   9 testes, um por comportamento exigido
+├── tests/test_fechamento.py   testes de concorrência, recuperação e contrato
 ├── demo.py                    6 cenários narrados
 └── evidencia.md               saída das execuções
 ```
 
 ## Como executar
 
-Pré-requisito: Python 3.11 ou mais recente. Não precisa de Docker nem de conta na AWS: o Moto simula o SNS e o SQS em memória.
+Use Python 3.13, versão usada na validação. Execute nesta pasta. No PowerShell, use os comandos abaixo. No Linux ou macOS, troque a linha de ativação por `source .venv/bin/activate`.
 
-```bash
+```powershell
 python -m venv .venv
-# Windows (PowerShell): .venv\Scripts\Activate.ps1
-# macOS/Linux:          source .venv/bin/activate
-pip install -r requirements.txt
-
-python -m pytest -v      # testes
-python demo.py           # cenários do evidencia.md
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pytest -v --no-header
+python demo.py
 ```
 
 ## Decisões da POC
 
-- **Orquestração, não coreografia.** O fechamento tem passos com compensação e um estado que o atendimento precisa consultar (incidente I6). Um orquestrador deixa o histórico de cada pedido em um só lugar (`saga_passos`).
+- **Orquestração.** O fechamento tem passos com compensação e um estado que o atendimento precisa consultar (incidente I6). Um orquestrador deixa o histórico de cada pedido em um só lugar (`saga_passos`).
 - **Chave de idempotência no provedor.** O `pedido_id` vai como chave de idempotência para o provedor de pagamento. Assim, uma nova tentativa depois de um prazo esgotado não gera uma segunda autorização (incidente I2).
 - **Outbox.** O evento é gravado na mesma transação da mudança de situação do pedido. O relay publica depois e pode publicar mais de uma vez, por isso os consumidores são idempotentes.
 - **Inbox.** Cada consumidor grava o `evento_id` e o efeito de negócio na mesma transação. Um evento repetido viola a chave primária e é ignorado.
-- **Mensagem inválida não é apagada.** O SQS a entrega de novo e, no terceiro recebimento, a move para a DLQ, onde fica para análise sem bloquear a fila.
+- **Mensagem inválida não é apagada.** O SQS a entrega de novo e, após três recebimentos sem sucesso, a move para a DLQ, onde fica para análise sem bloquear a fila.
 - **`requer_intervencao`.** Quando a compensação também falha, o pedido não é dado como cancelado. Ele fica em um estado próprio, com alerta no log, para o atendimento conferir a reserva.
+
+## Falhas que exigem conferência
+
+Se o prazo expira, o provedor ainda pode concluir a autorização. O simulador mantém a reserva em `requer_intervencao` até a conferência. Se o pagamento foi autorizado e a transação de confirmação falha, a SAGA tenta estornar antes de liberar o estoque. O teste força uma falha no INSERT do outbox e verifica os dois resultados possíveis do estorno.
+
+No teste de estoque, 16 trabalhadores processam 1.000 tentativas contra uma unidade em memória. A trava cobre a verificação e a reserva. O teste de inbox simula uma falha antes da emissão e verifica se a mensagem pode ser processada outra vez. O identificador da nota é fictício.
 
 ## Simplificações
 

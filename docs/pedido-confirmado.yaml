@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: |
     Contrato do evento publicado pelo serviço de Pedidos quando a SAGA de fechamento termina com
-    estoque reservado e pagamento autorizado. Consumidores atuais: Fiscal (nota fiscal) e
+    estoque reservado e pagamento autorizado. Consumidores da POC: Fiscal (nota fiscal) e
     Notificações. Entrega pelo menos uma vez: todo consumidor deve ser idempotente por evento_id.
     Regras de evolução na versão 1: só campos opcionais novos; consumidores ignoram campos
     desconhecidos. Mudança incompatível gera PedidoConfirmado.v2 publicado em paralelo.
@@ -13,7 +13,7 @@ info:
 channels:
   pedidoConfirmado:
     address: aurora.pedidos.pedido-confirmado.v1
-    description: Tópico SNS com uma fila SQS por consumidor (cada fila com DLQ).
+    description: Canal lógico. A POC usa o tópico SNS aurora-pedidos-pedido-confirmado-v1 e uma fila SQS com DLQ por consumidor.
     messages:
       PedidoConfirmadoV1:
         $ref: '#/components/messages/PedidoConfirmadoV1'

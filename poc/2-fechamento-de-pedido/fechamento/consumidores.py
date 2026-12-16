@@ -7,13 +7,13 @@ import uuid
 from pathlib import Path
 
 import yaml
-from jsonschema import Draft202012Validator, ValidationError
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
 from fechamento.logs import registrar
 from fechamento.mensageria import Mensageria
 
 _CONTRATO = yaml.safe_load((Path(__file__).resolve().parents[3] / "docs" / "pedido-confirmado.yaml").read_text(encoding="utf-8"))
-VALIDADOR = Draft202012Validator(_CONTRATO["components"]["schemas"]["PedidoConfirmadoV1"])
+VALIDADOR = Draft202012Validator(_CONTRATO["components"]["schemas"]["PedidoConfirmadoV1"], format_checker=FormatChecker())
 
 
 class MensagemInvalida(Exception):
@@ -56,31 +56,34 @@ class ConsumidorIdempotente:
             VALIDADOR.validate(evento)
             return evento
         except (json.JSONDecodeError, ValidationError) as e:
-            raise MensagemInvalida(getattr(e, "message", str(e))) from e
+            motivo = f"campo inválido em {e.json_path}" if isinstance(e, ValidationError) else "JSON inválido"
+            raise MensagemInvalida(motivo) from e
 
     def _tratar_uma_vez(self, evento: dict) -> None:
-        self.db.execute("BEGIN")
-        try:
-            self.db.execute("INSERT INTO inbox (evento_id) VALUES (?)", (evento["evento_id"],))
-        except sqlite3.IntegrityError:
-            self.db.execute("ROLLBACK")
-            registrar(self.servico, "duplicada_ignorada", evento_id=evento["evento_id"], pedido_id=evento["dados"]["pedido_id"],
-                      correlation_id=evento["correlation_id"])
-            return
-        self.efeito(evento)  # efeito de negócio na MESMA transação da inbox
-        self.db.execute("COMMIT")
+        with self.db:  # reverte também a inbox se o efeito falhar
+            self.db.execute("BEGIN")
+            inserido = self.db.execute("INSERT INTO inbox (evento_id) VALUES (?) ON CONFLICT DO NOTHING",
+                                       (evento["evento_id"],))
+            if not inserido.rowcount:
+                registrar(self.servico, "duplicada_ignorada", evento_id=evento["evento_id"],
+                          pedido_id=evento["dados"]["pedido_id"], correlation_id=evento["correlation_id"])
+                return
+            self.efeito(evento)
 
 
 class ConsumidorNotaFiscal(ConsumidorIdempotente):
     servico, fila = "fiscal", "aurora-fiscal-pedido-confirmado"
 
     def ddl(self) -> str:
-        return "CREATE TABLE notas (numero TEXT PRIMARY KEY, pedido_id TEXT, valor TEXT);"
+        return "CREATE TABLE notas (numero TEXT PRIMARY KEY, pedido_id TEXT UNIQUE, valor TEXT);"
 
     def efeito(self, evento: dict) -> None:
         numero = f"NF-{uuid.uuid4().int % 10**8:08d}"
         d = evento["dados"]
-        self.db.execute("INSERT INTO notas VALUES (?, ?, ?)", (numero, d["pedido_id"], d["valor_total"]))
+        nota = self.db.execute("INSERT INTO notas VALUES (?, ?, ?) ON CONFLICT(pedido_id) DO NOTHING",
+                               (numero, d["pedido_id"], d["valor_total"]))
+        if not nota.rowcount:
+            return
         registrar(self.servico, "nota_emitida", numero=numero, pedido_id=d["pedido_id"], correlation_id=evento["correlation_id"])
 
     def notas(self, pedido_id: str | None = None) -> list[tuple]:
