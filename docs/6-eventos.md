@@ -1,6 +1,5 @@
 # Parte 6 · Eventos
 
-
 ## 6.1 Evento, comando e mensagem
 
 - **Evento:** algo que já aconteceu, no passado, sem saber quem vai reagir. Exemplo: `PedidoConfirmado`.
@@ -35,7 +34,7 @@ flowchart TB
     t3 --> qv["fila vitrine"] --> vit["Vitrine"]
 ```
 
-*Figura 1 — Eventos, tópicos e filas. Fonte: autor.*
+*Figura 1 — Eventos, tópicos e filas. Fonte: elaboração do projeto com apoio de IA.*
 
 **Leitura textual da figura:** existem três tópicos. No tópico de pedidos, o serviço de Pedidos publica a confirmação e o cancelamento, e cada consumidor (Fiscal, Notificações e Entrega) tem a própria fila assinando o tópico. No tópico de pós-venda, Fiscal publica a nota emitida e Entrega publica o despacho e a entrega. Notificações lê para avisar o cliente, Entrega recebe a nota emitida e Pedidos atualiza a situação. No tópico de estoque, o Estoque publica cada mudança de saldo e a Vitrine lê para atualizar a disponibilidade exibida.
 

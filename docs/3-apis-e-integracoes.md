@@ -1,6 +1,5 @@
 # Parte 3 · APIs e integrações
 
-
 ## 3.1 Tipos de API por consumidor
 
 | Consumidor | Tipo de API | Estilo | Por que |
@@ -97,7 +96,7 @@ flowchart LR
     tA --> extT["API da transportadora"]
 ```
 
-*Figura 1 — Portas e plugins dos adaptadores externos. Fonte: autor.*
+*Figura 1 — Portas e plugins dos adaptadores externos. Fonte: elaboração do projeto com apoio de IA.*
 
 **Leitura textual da figura:** o módulo de Pedidos conversa com uma porta chamada ProvedorPagamento, que tem três operações: autorizar, capturar e estornar. Essa porta é implementada pelo plugin do provedor A, e um provedor B pode entrar depois sem mudar Pedidos. O módulo de Entrega conversa com a porta Transportadora, com as operações cotar, solicitar coleta e rastrear. Ela tem o plugin da transportadora A e um plugin de contingência que calcula o frete por uma tabela local. Só os plugins chamam as APIs externas.
 
