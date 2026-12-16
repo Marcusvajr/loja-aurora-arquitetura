@@ -87,6 +87,8 @@ Os módulos de Pagamentos e de Entrega seguem portas e adaptadores com um núcle
 
 ```mermaid
 flowchart LR
+    accTitle: Adaptadores de pagamento e frete
+    accDescr: Portas isolam os provedores e permitem que uma tabela de contingência substitua a cotação da transportadora.
     ped["Pedidos (SAGA)"] --> portaP["Porta: ProvedorPagamento · autorizar · capturar · estornar"]
     portaP --> pA["Plugin provedor A"]
     portaP --> pB["Plugin provedor B (futuro)"]

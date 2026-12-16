@@ -40,6 +40,8 @@ O cadastro de Clientes fica no legado até a última fase. Depois, passa a ser u
 
 ```mermaid
 flowchart TB
+    accTitle: Serviços e dados da Loja Aurora
+    accDescr: Pedidos valida o preço com a Vitrine, reserva no Estoque, solicita autorização a Pagamentos e avisa o Pós-venda por evento.
     canais["Site e aplicativo"] --> cdn["CDN"]
     parceiro["Marketplace"] --> gw
     coletores["Coletores do CD"] --> gw
@@ -120,6 +122,8 @@ Reservar estoque, autorizar o pagamento e confirmar o pedido acontecem em servi�
 
 ```mermaid
 stateDiagram-v2
+    accTitle: Estados do fechamento do pedido
+    accDescr: A confirmação depende da reserva, da autorização e da gravação local. Falhas levam a cancelamento, estorno ou intervenção.
     [*] --> recebido
     recebido --> estoque_reservado: reserva ok
     recebido --> cancelado: sem estoque
