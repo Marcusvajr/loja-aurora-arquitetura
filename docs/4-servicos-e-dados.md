@@ -61,8 +61,8 @@ flowchart TB
         pag["Pagamentos"]
         pos["Pós-venda (entrega, fiscal, notificações)"]
         topico[["Tópicos de eventos (SNS + SQS)"]]
-        dbv[("OpenSearch + PostgreSQL · + Redis")]
-        dbp[("PostgreSQL Pedidos · + outbox")]
+        dbv[("OpenSearch, PostgreSQL e Redis")]
+        dbp[("PostgreSQL de Pedidos com outbox")]
         dbe[("PostgreSQL Estoque")]
         dbpag[("PostgreSQL Pagamentos")]
         dbpos[("PostgreSQL Pós-venda")]
@@ -85,7 +85,7 @@ flowchart TB
     pos --> nfe["Emissor de NF-e"]
 ```
 
-*Figura 1 — Contêineres do backend da Loja Aurora. Fonte: elaboração do projeto com apoio de IA.*
+*Figura 1 — Contêineres do backend da Loja Aurora. Fonte: projeto Loja Aurora.*
 
 **Leitura textual da figura:** a CDN armazena o conteúdo público do catálogo. Parceiros e coletores chegam ao gateway pelo canal com mTLS. O gateway manda o site para o BFF Web, o aplicativo para o BFF Móvel, o marketplace para Vitrine e Pedidos e os coletores para Estoque. No fechamento, Pedidos coordena as chamadas síncronas: confere a cotação com a Vitrine, pede reserva e liberação ao Estoque e autorização e estorno a Pagamentos. Quando o pedido é confirmado, Pedidos publica o evento no tópico. O Estoque publica um evento quando o saldo muda. O Pós-venda consome os eventos de pedido, e a Vitrine consome os de estoque para atualizar a disponibilidade exibida. Cada serviço tem o próprio banco. Só Pagamentos e Pós-venda falam com sistemas externos.
 
@@ -123,6 +123,7 @@ stateDiagram-v2
     [*] --> recebido
     recebido --> estoque_reservado: reserva ok
     recebido --> cancelado: sem estoque
+    recebido --> requer_intervencao: reserva sem confirmação
     estoque_reservado --> autorizado: pagamento autorizado
     estoque_reservado --> requer_intervencao: resultado desconhecido
     autorizado --> confirmado: transação com outbox concluída
@@ -134,15 +135,27 @@ stateDiagram-v2
     compensando --> requer_intervencao: liberação falhou após 3 tentativas
     confirmado --> [*]
     cancelado --> [*]
-    requer_intervencao --> compensando: sem cobrança ou estorno comprovado
+    requer_intervencao --> cancelado: sem reserva e sem cobrança
+    requer_intervencao --> compensando: reserva ativa sem cobrança ou com estorno
     requer_intervencao --> autorizado: autorização conciliada e reserva válida
 ```
 
-*Figura 2 — Estados do pedido na SAGA de fechamento. Fonte: elaboração do projeto com apoio de IA.*
+*Figura 2 — Estados do pedido na SAGA de fechamento. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** todo pedido começa como recebido. Se o estoque não tem os itens, o pedido é cancelado na hora, sem chamar o pagamento. Com a reserva feita, o pagamento é pedido. Com autorização e gravação concluídas, o pedido fica confirmado. A recusa libera o saldo e cancela o pedido. Uma falha de liberação ou um pagamento sem resposta deixa a operação pendente para o atendimento.
+**Leitura textual da figura:** o pedido começa em `recebido`. Se faltar saldo, o fluxo termina antes do pagamento. Se a reserva ficar sem resposta, o atendimento precisa verificar o estoque. Com a reserva confirmada, a SAGA solicita a autorização e só confirma a venda quando consegue gravar o pedido e o evento juntos. Uma recusa exige liberar o estoque. Se a gravação falhar após a autorização, o estorno deve ocorrer antes dessa liberação.
 
-**Timeout não é recusa.** O provedor pode ter autorizado a operação sem entregar a resposta. A SAGA preserva a reserva e registra `PAGAMENTO_INDETERMINADO`. O atendimento consulta o provedor pelo identificador do pedido. Com autorização e reserva válidas, retoma a confirmação. Sem cobrança, libera o saldo. Se houve autorização e a gravação local foi revertida, estorna antes de liberar. Se o estorno falhar, mantém a pendência.
+### Como interpretar as pendências no atendimento
+
+A [SAGA da POC 2](../poc/2-fechamento-de-pedido/fechamento/saga.py) registra uma situação e um motivo. São dados internos do fechamento. O código HTTP da criação informa se a API registrou o pedido.
+
+| Motivo registrado | Situação | O que verificar antes de prosseguir |
+| --- | --- | --- |
+| `RESERVA_INDETERMINADA` | `requer_intervencao` | A resposta do Estoque não chegou após as tentativas. Consultar a reserva pelo `pedido_id` antes de liberar o saldo. A SAGA ainda não chamou o pagamento. |
+| `PAGAMENTO_INDETERMINADO` | `requer_intervencao` | O provedor pode ter autorizado a operação após o prazo. Manter a reserva e consultar o provedor com a mesma referência. Se a autorização e a reserva forem válidas, retomar a confirmação. |
+| `ESTORNO_PENDENTE` | `requer_intervencao` | A gravação falhou depois da autorização e o estorno ficou sem confirmação. Manter a reserva até conciliar a operação com o provedor. |
+| `CONFIRMACAO_FALHOU` | `cancelado` quando a compensação termina | A transação local foi revertida. A SAGA conseguiu estornar o pagamento e liberar o estoque. Conferir o histórico antes de orientar uma nova compra. |
+
+Se a liberação da reserva também falhar, a SAGA acrescenta `COMPENSACAO_FALHOU` ao motivo inicial e mantém `requer_intervencao`. Por exemplo, `CONFIRMACAO_FALHOU; COMPENSACAO_FALHOU` indica que o estorno foi concluído e que a reserva ainda precisa de conferência.
 
 A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) exercita a recusa, o timeout, a falha de gravação, o estorno e a falha de compensação. A consulta ao provedor e a retomada manual são passos propostos. Se o banco estiver inacessível, a recuperação precisa varrer pedidos não concluídos ao restabelecer a conexão.
 
