@@ -12,6 +12,8 @@ Governança aqui é o conjunto de regras que todos os serviços seguem, escritas
 | Coletores do CD | *Client credentials* por dispositivo, com certificado | `estoque:movimentacao` |
 | Serviço para serviço | mTLS na rede interna | Não usa escopo de usuário; a autorização é por serviço chamador |
 
+Uma chave de API pode identificar uma aplicação para medição de uso. O acesso a pedidos exige identidade autenticada, escopo e verificação de titularidade. Para o parceiro, a aplicação deve identificar também a conta vendedora autorizada.
+
 O token tem validade de 1 hora para clientes e de 15 minutos para o marketplace. O gateway valida assinatura, expiração, audiência e escopo. A POC 1 mostra a resposta `401` sem token e `403` com token sem o escopo de escrita.
 
 ## 5.2 Política de limite de tráfego
@@ -41,7 +43,7 @@ A regra é simples: o gateway aplica o que é igual para todos e não depende do
 | "Este pedido é deste cliente?" | | | Sim (Pedidos compara o `sub` do token com o dono do pedido) |
 | Limite de tráfego | Sim | | |
 | Correlação (`X-Correlation-ID`) | Cria, se não vier | Propaga | Propaga e registra |
-| `Idempotency-Key` | Exige o cabeçalho no POST | Repassa | Garante o efeito único |
+| `Idempotency-Key` | Repassa sem alterar | Repassa | Valida o cabeçalho e garante o efeito único por conta |
 | Regras do pedido (quantidade, itens) | | | Sim (domínio) |
 | Adaptação para versões antigas do aplicativo | | Sim | |
 | mTLS | Sim (borda e saída) | Sim | Sim |
@@ -55,26 +57,26 @@ flowchart LR
     site["Site"] --> gw
     app["Aplicativo"] --> gw
     mkt["Marketplace"] --> gw
-    gw["Gateway Kong<br/>identidade · escopo · limite · correlação"] --> bffw["BFF Web"]
+    gw["Gateway Kong · identidade · escopo · limite · correlação"] --> bffw["BFF Web"]
     gw --> bffm["BFF Móvel"]
-    gw --> api["APIs públicas<br/>Vitrine e Pedidos"]
+    gw --> api["APIs públicas · Vitrine e Pedidos"]
     bffw --> api
     bffm --> api
 ```
-
-**Texto alternativo:** site e aplicativo entram pelo gateway e seguem para o BFF Web e o BFF Móvel, que chamam as APIs de Vitrine e Pedidos. O marketplace passa pelo gateway direto para as APIs públicas.
 
 *Figura 1 — Gateway e BFFs. Fonte: autor.*
 
 **Leitura textual da figura:** todo tráfego externo passa pelo gateway, que aplica identidade, escopo, limite e correlação. O site vai para o BFF Web e o aplicativo para o BFF Móvel. Os BFFs juntam dados de Vitrine e Pedidos no formato de cada tela. O marketplace não tem BFF: ele usa a API pública com o contrato do `openapi.yaml`.
 
-- **Gateway:** Kong em modo declarativo. Toda a configuração está num arquivo versionado no Git (`kong.yml`) e é aplicada pela esteira. Ninguém altera o gateway pela interface. A POC 1 usa um gateway em Python com as mesmas políticas e traz o `kong.yml` equivalente.
+- **Gateway:** Kong em modo declarativo. Toda a configuração está num arquivo versionado no Git (`kong.yml`) e é aplicada pela esteira. Ninguém altera o gateway pela interface. A POC 1 aplica as políticas em Python. O `kong.yml` é um exemplo parcial com contador local. Ele não configura os certificados, o contador em Redis nem a verificação completa de escopo por operação.
 - **BFF Móvel:** existe por causa do I5. O aplicativo envia `X-App-Version`, e o BFF entrega cada versão no formato que ela entende. O BFF não tem regra de negócio.
 - **BFF Web:** junta catálogo, preço e disponibilidade numa chamada, e serve a tela do atendimento com o histórico de passos da SAGA.
 
+O balanceador distribui as chamadas entre réplicas saudáveis do gateway. As páginas públicas ficam em cache na CDN. A disponibilidade de estoque é consultada à parte para que o cache de 60 segundos não ultrapasse a meta de 5 segundos de C2. Entre serviços, a proposta começa com biblioteca comum e mTLS. Um proxy auxiliar (*sidecar*) por tarefa e uma malha de serviços acrescentariam configuração e monitoramento. O ADR-004 define quando reavaliar essa escolha.
+
 ## 5.6 Catálogo e versionamento de serviços
 
-Cada serviço tem na raiz do repositório um arquivo `catalog-info.yaml` (formato do Backstage), que alimenta o catálogo de serviços:
+Na arquitetura proposta, cada serviço terá na raiz do próprio repositório um arquivo `catalog-info.yaml` (formato do Backstage), que alimenta o catálogo de serviços:
 
 ```yaml
 apiVersion: backstage.io/v1alpha1
@@ -103,7 +105,7 @@ spec:
 
 ## 5.7 *Logs* e métricas
 
-**Logs:** JSON, um evento por linha, sempre com `servico`, `evento`, `correlation_id` e, quando houver, `pedido_id`. As POCs já seguem esse formato. **Dados pessoais não entram no log** (LGPD): nada de CPF, e-mail, endereço ou token. O chassi mascara esses campos se aparecerem. Retenção de 30 dias.
+**Logs:** JSON, um evento por linha, sempre com `servico`, `evento`, `correlation_id` e, quando houver, `pedido_id`. Nas POCs, o gateway e a API compartilham a correlação. SAGA, publicação e consumo também a propagam no fluxo integrado. Alguns registros internos usam apenas o pedido ou o evento. **Dados pessoais não entram no log** (LGPD): nada de CPF, e-mail, endereço ou token. O chassi mascara esses campos se aparecerem. Retenção de 30 dias.
 
 **Métricas:** o método RED (taxa, erros e duração) em toda rota HTTP, mais métricas de negócio.
 
@@ -118,18 +120,18 @@ spec:
 
 ## 5.8 *Traces* e SLO
 
-**Traces:** todos os serviços usam OpenTelemetry, com propagação pelo cabeçalho W3C `traceparent`. O `correlation_id` vai como atributo do *trace* e também nas mensagens de evento, para ligar a parte síncrona à assíncrona. Os *traces* vão para o AWS X-Ray por meio do OpenTelemetry Collector. Com o número do pedido, o atendimento encontra o `correlation_id` e vê o caminho inteiro: gateway, Pedidos, Estoque, Pagamentos, tópico e Pós-venda. Isso atende o cenário C7 (achar onde o pedido falhou em até 5 minutos), contra os dois dias do incidente I6.
+**Traces:** todos os serviços usam OpenTelemetry, com propagação pelo cabeçalho W3C `traceparent`. O `correlation_id` vai como atributo do *trace* e também nas mensagens de evento, para ligar a parte síncrona à assíncrona. Os *traces* vão para o AWS X-Ray por meio do OpenTelemetry Collector. Com o número do pedido, o atendimento encontra o `correlation_id` e vê o caminho inteiro: gateway, Pedidos, Estoque, Pagamentos, tópico e Pós-venda. A meta é cumprir o cenário C7 (achar onde o pedido falhou em até 5 minutos), contra os dois dias do incidente I6.
 
 **SLOs:**
 
 | Serviço | Indicador (SLI) | Objetivo (SLO) | Janela |
 | --- | --- | --- | --- |
-| Pedidos | Proporção de `POST /v1/pedidos` sem erro `5xx` | 99,9% | 30 dias |
+| Pedidos | Proporção de `POST /v1/pedidos` válidos sem erro `5xx` | 99,9% | 30 dias |
 | Pedidos | p95 do `POST /v1/pedidos` | Até 800 ms | 30 dias |
 | Vitrine | p95 da página de produto (origem) | Até 300 ms | 30 dias |
 | Pós-venda | Nota fiscal emitida em até 10 min após a confirmação | 99% dos pedidos | 30 dias |
 
-Com 99,9% em 30 dias, o orçamento de erro é de cerca de 43 minutos. O alarme dispara quando o consumo do orçamento está rápido (por exemplo, 2% do orçamento em 1 hora). Se o orçamento acabar, o time para de lançar novidades no serviço e só corrige confiabilidade até o mês virar.
+O indicador de disponibilidade conta requisições. Se houver 90 mil POSTs válidos em 30 dias, o orçamento de 0,1% permite até 90 respostas 5xx. Esse limite não equivale a um número fixo de minutos, porque a carga varia. O alarme dispara quando o consumo do orçamento está rápido (por exemplo, 2% do orçamento em 1 hora). Se o orçamento acabar, o time para de lançar novidades no serviço e só corrige confiabilidade até o mês virar.
 
 ## 5.9 Resumo das políticas
 
@@ -150,3 +152,7 @@ A decisão de concentrar as políticas transversais no gateway declarativo e de 
 - Material da disciplina, Módulo 4: padrões e decisões, caso real Knight Capital.
 - Google. *Site Reliability Engineering*, capítulo "Service Level Objectives".
 - W3C. *Trace Context*. OWASP. *Logging Cheat Sheet*.
+
+## Decisão registrada
+
+[ADR-004 — Políticas no gateway](../adr/ADR-004-politicas-no-gateway.md) · [Caso Knight Capital no material da disciplina](https://marco-mendes.github.io/arquitetura-software/modulo-4-governanca/casos-reais/)

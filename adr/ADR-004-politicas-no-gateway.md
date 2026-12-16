@@ -2,11 +2,11 @@
 
 **Estado:** aceita
 
-**Data:** 2026-12-15
+**Data:** 2026-12-14
 
 ## Contexto
 
-Com cinco serviços, dois BFFs e três tipos de consumidor externo, as políticas de identidade, escopo, limite de tráfego e correlação precisam ser iguais em todos os pontos de entrada. Hoje a aplicação única faz parte disso no código e parte não faz. A configuração e as implantações são feitas manualmente. Este registro decide onde ficam as políticas transversais e como elas e o código chegam à produção. As regras de negócio, como "este pedido é deste cliente", ficam nos serviços e estão fora deste registro.
+Com cinco serviços, dois BFFs e três tipos de consumidor externo, as políticas de identidade, escopo, limite de tráfego e correlação precisam ser iguais em todos os pontos de entrada. O enunciado não informa como a equipe implanta hoje. Uma alteração manual divergente entre réplicas é um risco a evitar. Este registro decide onde ficam as políticas transversais e como elas e o código chegam à produção. As regras de negócio, como "este pedido é deste cliente", ficam nos serviços e estão fora deste registro.
 
 ## Forças
 
@@ -18,14 +18,16 @@ Com cinco serviços, dois BFFs e três tipos de consumidor externo, as política
 
 ## Alternativas
 
-1. **Cada serviço aplica todas as políticas no próprio código.** Flexível, mas repete código em cinco serviços e dois BFFs, e basta um esquecer.
-2. **Gateway configurado pela interface de administração.** Centraliza, mas a configuração vive só no gateway, sem histórico nem revisão, e cada réplica pode ficar diferente.
-3. **Gateway declarativo (Kong DB-less) com configuração no Git, aplicada pela esteira, e serviços com o chassi para correlação e verificação de dono do recurso.**
-4. ***Service mesh*** **(Istio ou Linkerd) para mTLS e políticas entre serviços.** Poderoso, mas é uma plataforma inteira para operar, e o modelo de execução escolhido no ADR-006 (ECS Fargate) não é Kubernetes.
+| Alternativa | Uniformidade | Rastreabilidade da alteração | Custo operacional |
+| --- | --- | --- | --- |
+| Código de cada serviço | Depende de cada time | Histórico disperso | Repetição de controles |
+| Gateway manual | Central, sujeito a divergência | Depende de auditoria manual | Menor esforço inicial |
+| Gateway declarativo | Versão conferida por réplica | Git e esteira | Exige teste e reversão |
+| Service mesh | Forte entre serviços, ainda exige borda | Configuração distribuída | Proxies e plano de controle |
 
 ## Decisão
 
-Adotar a alternativa 3: **políticas transversais (token, escopo, limite e correlação) no gateway Kong em modo declarativo**, com a configuração versionada no Git, revisada em *pull request* e aplicada só pela esteira. **Toda implantação, de código ou de configuração, é feita pela esteira** com imagem imutável, e a esteira confere no fim que todas as réplicas estão na mesma versão.
+Adotar **políticas transversais (token, escopo, limite e correlação) no gateway Kong em modo declarativo**, com a configuração versionada no Git, revisada em *pull request* e aplicada só pela esteira. **Toda implantação, de código ou de configuração, é feita pela esteira** com imagem imutável, e a esteira confere no fim que todas as réplicas estão na mesma versão.
 
 O caso da **Knight Capital** é o argumento. Em 1º de agosto de 2012, a empresa perdeu mais de 460 milhões de dólares em 45 minutos. A causa foi uma implantação manual em oito servidores na qual um técnico deixou de atualizar um deles. O servidor esquecido ainda tinha um código desativado desde 2003, o Power Peg, que voltou a funcionar porque uma *flag* foi reaproveitada. Na tentativa de corrigir, a equipe removeu o código novo dos sete servidores corretos, o que espalhou o defeito para os oito. A SEC registrou que a empresa não tinha controles de governança de tecnologia suficientes para garantir uma implantação ordenada nem para impedir a ativação de código que não deveria mais estar em uso. O caso mostra três coisas que esta decisão trata:
 
@@ -37,13 +39,14 @@ O caso da **Knight Capital** é o argumento. Em 1º de agosto de 2012, a empresa
 
 - **Positivas:** uma política escrita uma vez vale para todos os serviços; toda mudança de política tem histórico e revisão; todas as réplicas do gateway têm a mesma configuração.
 - **Negativas:** o gateway vira ponto crítico e precisa de no mínimo duas réplicas em zonas diferentes. Mudanças de política passam por *pull request* e esteira, o que leva alguns minutos a mais que uma mudança manual.
-- **Trabalho adicional:** decK (ferramenta de configuração declarativa do Kong) na esteira, testes da configuração do gateway em homologação e chassi com correlação e verificação de dono do recurso.
+- **Trabalho adicional:** validação da configuração declarativa do Kong na esteira, testes da configuração do gateway em homologação e chassi com correlação e verificação de dono do recurso.
 - **Risco aceito:** uma política errada no gateway afeta todos os serviços ao mesmo tempo. A mitigação é testar em homologação e liberar a configuração nova primeiro para uma réplica.
 
 ## Evidências
 
+- [Caso Knight Capital no Módulo 4](https://marco-mendes.github.io/arquitetura-software/modulo-4-governanca/casos-reais/) e [aplicação à Loja Aurora](../docs/5-governanca.md).
 - [POC 1](../poc/1-api-de-pedidos/evidencia.md): o gateway devolve `401`, `403` e `429` antes de chegar à API, e o mesmo `correlation_id` aparece no log do gateway e da API.
-- [`politicas.yaml`](../poc/1-api-de-pedidos/gateway/politicas.yaml) e [`kong.yml`](../poc/1-api-de-pedidos/gateway/kong.yml): políticas declaradas em arquivo versionado.
+- [`politicas.yaml`](../poc/1-api-de-pedidos/gateway/politicas.yaml) e [`kong.yml`](../poc/1-api-de-pedidos/gateway/kong.yml): o primeiro é executado e o segundo ilustra uma configuração parcial de referência.
 - O gateway da POC não sobe sem a variável de ambiente com o segredo, o que mostra o segredo fora do código.
 
 ## Revisão
