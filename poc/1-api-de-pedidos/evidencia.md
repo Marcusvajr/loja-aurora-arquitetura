@@ -1,6 +1,8 @@
 # Evidência · POC 1 · API de Pedidos
 
-Execução local em 14/12/2026 (horário de Brasília), Windows e Python 3.13.17. Saídas capturadas com `python verificar.py` na raiz. Os identificadores, horários, tamanhos e tempos de execução podem variar.
+Execução local em 15/12/2026 (horário de Brasília), Windows e Python 3.13.17. Saídas capturadas com `python verificar.py` na raiz do projeto, no commit `34865f1`. Os identificadores, horários, tamanhos e tempos de execução podem variar.
+
+Na primeira tentativa, o cliente HTTP tentou iniciar o proxy SOCKS da sessão sem o pacote `socksio`. Nesta rodada, o processo de teste foi executado sem `ALL_PROXY` e com `localhost` e `127.0.0.1` em `NO_PROXY`. O gateway e a API se comunicaram localmente.
 
 ## Contrato OpenAPI
 
@@ -32,7 +34,7 @@ tests/test_api_pedidos.py::test_tamanho_da_chave[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 tests/test_api_pedidos.py::test_entrada_respeita_esquema PASSED          [ 93%]
 tests/test_api_pedidos.py::test_gateway_exige_token_escopo_e_limita_por_conta PASSED [100%]
 
-============================= 15 passed in 2.26s ==============================
+============================= 15 passed in 2.50s ==============================
 ```
 
 ## Demonstração
@@ -42,34 +44,34 @@ $ python demo.py
 
 ### 1. Sem token -> 401
 HTTP 401
-X-Correlation-ID: 79976bf2-83af-49b1-ac53-e1d4cd8b5762
+X-Correlation-ID: bbe57356-dc24-40e5-8a39-9d4b16ee6ab7
 {
   "type": "https://loja-aurora.example/erros/token-ausente",
   "title": "TOKEN_AUSENTE",
   "status": 401,
   "detail": "Envie Authorization: Bearer <token>.",
   "codigo": "TOKEN_AUSENTE",
-  "correlation_id": "79976bf2-83af-49b1-ac53-e1d4cd8b5762"
+  "correlation_id": "bbe57356-dc24-40e5-8a39-9d4b16ee6ab7"
 }
 
 ### 2. Token sem escopo pedidos:escrita -> 403
 HTTP 403
-X-Correlation-ID: 92c47c8d-5de9-4c7f-bd50-dc9aada66aad
+X-Correlation-ID: 39cc50c8-a6ce-4333-a00d-00e5ebb4b1e1
 {
   "type": "https://loja-aurora.example/erros/escopo-insuficiente",
   "title": "ESCOPO_INSUFICIENTE",
   "status": 403,
   "detail": "O token não tem o escopo pedidos:escrita.",
   "codigo": "ESCOPO_INSUFICIENTE",
-  "correlation_id": "92c47c8d-5de9-4c7f-bd50-dc9aada66aad"
+  "correlation_id": "39cc50c8-a6ce-4333-a00d-00e5ebb4b1e1"
 }
 
-### 3. Primeiro clique em Finalizar compra (Idempotency-Key f4ff4970-f07b-41b9-a635-680d9af05697) -> 201
+### 3. Primeiro clique em Finalizar compra (Idempotency-Key 8047c4d0-1e47-4723-9e2f-71b11ee70224) -> 201
 HTTP 201
 X-Correlation-ID: demo-clique-duplo-01
-Location: /v1/pedidos/PED-B637BA318C
+Location: /v1/pedidos/PED-430BA3EEB7
 {
-  "id": "PED-B637BA318C",
+  "id": "PED-430BA3EEB7",
   "cliente_id": "CLI-1001",
   "canal": "app",
   "situacao": "recebido",
@@ -86,7 +88,7 @@ Location: /v1/pedidos/PED-B637BA318C
     }
   ],
   "valor_total": "529.70",
-  "criado_em": "2026-12-15T02:36:06.226237+00:00"
+  "criado_em": "2026-12-15T13:34:29.881279+00:00"
 }
 
 ### 4. Segundo clique com a mesma Idempotency-Key -> 200 com o MESMO pedido
@@ -94,7 +96,7 @@ HTTP 200
 X-Correlation-ID: demo-clique-duplo-01
 Idempotent-Replayed: true
 {
-  "id": "PED-B637BA318C",
+  "id": "PED-430BA3EEB7",
   "cliente_id": "CLI-1001",
   "canal": "app",
   "situacao": "recebido",
@@ -111,16 +113,16 @@ Idempotent-Replayed: true
     }
   ],
   "valor_total": "529.70",
-  "criado_em": "2026-12-15T02:36:06.226237+00:00"
+  "criado_em": "2026-12-15T13:34:29.881279+00:00"
 }
 
 Mesmo pedido nas duas respostas? True
 
 ### 5. Consulta do pedido com token de leitura -> 200
 HTTP 200
-X-Correlation-ID: 9dc6fa87-9dc1-42a0-ae39-9dbfb929a8c2
+X-Correlation-ID: b7a1ffce-4813-4fd0-aac6-2810822ee00f
 {
-  "id": "PED-B637BA318C",
+  "id": "PED-430BA3EEB7",
   "cliente_id": "CLI-1001",
   "canal": "app",
   "situacao": "recebido",
@@ -137,19 +139,19 @@ X-Correlation-ID: 9dc6fa87-9dc1-42a0-ae39-9dbfb929a8c2
     }
   ],
   "valor_total": "529.70",
-  "criado_em": "2026-12-15T02:36:06.226237+00:00"
+  "criado_em": "2026-12-15T13:34:29.881279+00:00"
 }
 
 ### 6. Regra de domínio violada (quantidade 50) -> 422
 HTTP 422
-X-Correlation-ID: c42a10fb-dcdd-4108-b37f-33eff6f6266f
+X-Correlation-ID: 979bae71-bbf3-4839-96c3-68011cba14bb
 {
   "type": "https://loja-aurora.example/erros/quantidade-invalida",
   "title": "Regra de pedido violada",
   "status": 422,
   "detail": "A quantidade do SKU LIQ-0001 deve ficar entre 1 e 10.",
   "codigo": "QUANTIDADE_INVALIDA",
-  "correlation_id": "c42a10fb-dcdd-4108-b37f-33eff6f6266f"
+  "correlation_id": "979bae71-bbf3-4839-96c3-68011cba14bb"
 }
 
 ### 7. Rajada de 7 consultas do cliente (limite de 5 por 10 s)
@@ -163,34 +165,34 @@ requisição 7: HTTP 429  X-RateLimit-Remaining=-  Retry-After=10
 
 ### Corpo da resposta 429
 HTTP 429
-X-Correlation-ID: e94f40ab-d475-4a80-886b-f46c35717d93
+X-Correlation-ID: 4669cc57-24f9-46c6-89e9-d0e9adde0900
 {
   "type": "https://loja-aurora.example/erros/limite-excedido",
   "title": "LIMITE_EXCEDIDO",
   "status": 429,
   "detail": "Limite de requisições do cliente excedido.",
   "codigo": "LIMITE_EXCEDIDO",
-  "correlation_id": "e94f40ab-d475-4a80-886b-f46c35717d93"
+  "correlation_id": "4669cc57-24f9-46c6-89e9-d0e9adde0900"
 }
 
 ### Consulta de outra conta com cabeçalhos externos ignorados -> 403
 HTTP 403
-X-Correlation-ID: 9a53c067-632e-4acb-81f4-0070f5929f10
+X-Correlation-ID: 4971fe5e-6f42-4e5b-81d3-9472632e4de4
 {
   "type": "https://loja-aurora.example/erros/pedido-de-outro-cliente",
   "title": "Acesso negado",
   "status": 403,
   "detail": "A identidade autenticada não corresponde ao cliente do pedido.",
   "codigo": "PEDIDO_DE_OUTRO_CLIENTE",
-  "correlation_id": "9a53c067-632e-4acb-81f4-0070f5929f10"
+  "correlation_id": "4971fe5e-6f42-4e5b-81d3-9472632e4de4"
 }
 
 ### 8. Correlação no log: linhas com correlation_id=demo-clique-duplo-01
-[gateway.log] {"servico": "gateway", "evento": "encaminhado", "correlation_id": "demo-clique-duplo-01", "metodo": "POST", "caminho": "/v1/pedidos", "status": 201, "latencia_ms": 47.4}
-[gateway.log] {"servico": "gateway", "evento": "encaminhado", "correlation_id": "demo-clique-duplo-01", "metodo": "POST", "caminho": "/v1/pedidos", "status": 200, "latencia_ms": 2.4}
-[api.log] {"servico": "api-pedidos", "evento": "pedido_criado", "correlation_id": "demo-clique-duplo-01", "pedido_id": "PED-B637BA318C", "valor_total": "529.70"}
+[gateway.log] {"servico": "gateway", "evento": "encaminhado", "correlation_id": "demo-clique-duplo-01", "metodo": "POST", "caminho": "/v1/pedidos", "status": 201, "latencia_ms": 29.1}
+[gateway.log] {"servico": "gateway", "evento": "encaminhado", "correlation_id": "demo-clique-duplo-01", "metodo": "POST", "caminho": "/v1/pedidos", "status": 200, "latencia_ms": 2.5}
+[api.log] {"servico": "api-pedidos", "evento": "pedido_criado", "correlation_id": "demo-clique-duplo-01", "pedido_id": "PED-430BA3EEB7", "valor_total": "529.70"}
 [api.log] {"servico": "api-pedidos", "evento": "http", "correlation_id": "demo-clique-duplo-01", "metodo": "POST", "caminho": "/v1/pedidos", "status": 201}
-[api.log] {"servico": "api-pedidos", "evento": "pedido_repetido", "correlation_id": "demo-clique-duplo-01", "pedido_id": "PED-B637BA318C"}
+[api.log] {"servico": "api-pedidos", "evento": "pedido_repetido", "correlation_id": "demo-clique-duplo-01", "pedido_id": "PED-430BA3EEB7"}
 [api.log] {"servico": "api-pedidos", "evento": "http", "correlation_id": "demo-clique-duplo-01", "metodo": "POST", "caminho": "/v1/pedidos", "status": 200}
 ```
 

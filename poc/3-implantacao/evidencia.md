@@ -1,6 +1,6 @@
 # Evidência · POC 3 · Implantação (opção B)
 
-Execução local em 14/12/2026 (horário de Brasília), Windows e Python 3.13.17. Saídas capturadas com `python verificar.py` na raiz. Os identificadores, horários, tamanhos e tempos de execução podem variar.
+Execução local em 15/12/2026 (horário de Brasília), Windows e Python 3.13.17. Saídas capturadas com `python verificar.py` na raiz do projeto, no commit `34865f1`. Os identificadores, horários, tamanhos e tempos de execução podem variar.
 
 ## Testes automatizados
 
@@ -17,7 +17,7 @@ tests/test_funcao.py::test_arquivo_corrompido_vai_para_dlq PASSED        [ 71%]
 tests/test_funcao.py::test_lote_misto_preserva_sucessos_e_isola_erros PASSED [ 85%]
 tests/test_funcao.py::test_json_invalido_vai_para_dlq PASSED             [100%]
 
-============================== 7 passed in 4.70s ==============================
+============================== 7 passed in 5.62s ==============================
 ```
 
 ## Demonstração
@@ -35,9 +35,9 @@ redrive: {"deadLetterTargetArn": "arn:aws:sqs:sa-east-1:123456789012:aurora-mini
 miniatura gerada: s3://aurora-catalogo-imagens-miniaturas/produtos/LIQ-0001/frente-256.webp  formato=WEBP  dimensões=256x192  274 bytes
 
 ### 3. Upload de um arquivo corrompido -> 3 tentativas -> DLQ
-{"servico": "funcao-miniaturas", "evento": "falha", "message_id": "f823c909-6570-4ba5-a94a-6114fa2584a7", "erro": "ImagemInvalida", "tentativa": "1"}
-{"servico": "funcao-miniaturas", "evento": "falha", "message_id": "f823c909-6570-4ba5-a94a-6114fa2584a7", "erro": "ImagemInvalida", "tentativa": "2"}
-{"servico": "funcao-miniaturas", "evento": "falha", "message_id": "f823c909-6570-4ba5-a94a-6114fa2584a7", "erro": "ImagemInvalida", "tentativa": "3"}
+{"servico": "funcao-miniaturas", "evento": "falha", "message_id": "81e44257-9888-4030-a9db-89d44f02f29f", "erro": "ImagemInvalida", "tentativa": "1"}
+{"servico": "funcao-miniaturas", "evento": "falha", "message_id": "81e44257-9888-4030-a9db-89d44f02f29f", "erro": "ImagemInvalida", "tentativa": "2"}
+{"servico": "funcao-miniaturas", "evento": "falha", "message_id": "81e44257-9888-4030-a9db-89d44f02f29f", "erro": "ImagemInvalida", "tentativa": "3"}
 mensagens restantes na fila principal: 0
 mensagens na DLQ: 1
   DLQ -> objeto s3://aurora-catalogo-imagens-originais/produtos/PAN-0420/frente.jpg (ObjectCreated:Put)
