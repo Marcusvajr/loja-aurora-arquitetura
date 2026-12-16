@@ -50,7 +50,8 @@ class RepositorioPedidos:
         self._con.execute("INSERT INTO chaves_idempotencia VALUES (?, ?, ?)", (chave, pedido.id, impressao))
 
     def obter(self, pedido_id: str) -> Pedido | None:
-        linha = self._con.execute("SELECT * FROM pedidos WHERE id = ?", (pedido_id,)).fetchone()
+        with self._trava:
+            linha = self._con.execute("SELECT * FROM pedidos WHERE id = ?", (pedido_id,)).fetchone()
         if not linha:
             return None
         id_, cliente_id, canal, situacao, criado_em, itens = linha

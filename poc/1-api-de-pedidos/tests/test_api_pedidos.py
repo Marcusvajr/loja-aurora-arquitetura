@@ -17,7 +17,7 @@ CORPO = {"cliente_id": "CLI-1001", "canal": "app",
 
 @pytest.fixture
 def cliente():
-    return TestClient(criar_app())
+    return TestClient(criar_app(), headers={"X-Cliente-Id": CORPO["cliente_id"]})
 
 
 # ---------- domínio ----------
@@ -70,7 +70,7 @@ def test_mesma_chave_mesmo_pedido(cliente):
 def test_mesma_chave_corpo_diferente_409(cliente):
     chave = str(uuid.uuid4())
     cliente.post("/v1/pedidos", json=CORPO, headers={"Idempotency-Key": chave})
-    r = cliente.post("/v1/pedidos", json={**CORPO, "cliente_id": "OUTRO"}, headers={"Idempotency-Key": chave})
+    r = cliente.post("/v1/pedidos", json={**CORPO, "canal": "site"}, headers={"Idempotency-Key": chave})
     assert r.status_code == 409
 
 
@@ -93,3 +93,65 @@ def test_correlacao_propagada(cliente):
     assert r.status_code == 404
     assert r.headers["X-Correlation-ID"] == "abc-123"
     assert r.json()["correlation_id"] == "abc-123"
+
+
+def test_pedido_so_do_titular_ou_atendimento(cliente):
+    chave = str(uuid.uuid4())
+    rota = cliente.post("/v1/pedidos", json=CORPO, headers={"Idempotency-Key": chave}).headers["Location"]
+    outro = {"X-Cliente-Id": "CLI-2", "Idempotency-Key": chave}
+    assert cliente.get(rota).status_code == 200
+    for resposta in (cliente.get(rota, headers=outro), cliente.post("/v1/pedidos", json=CORPO, headers=outro)):
+        validar("Problema", resposta.json())
+        assert resposta.status_code == 403 and resposta.json()["codigo"] == "PEDIDO_DE_OUTRO_CLIENTE"
+    assert cliente.get(rota, headers={**outro, "X-Atendimento": "1"}).status_code == 200
+    novo = cliente.post("/v1/pedidos", json={**CORPO, "cliente_id": "CLI-2"}, headers=outro)
+    assert novo.status_code == 201 and novo.headers["Location"] != rota
+
+
+@pytest.mark.parametrize("chave", ["curta", "x" * 65])
+def test_tamanho_da_chave(cliente, chave):
+    r = cliente.post("/v1/pedidos", json=CORPO, headers={"Idempotency-Key": chave})
+    assert r.status_code == 400 and r.json()["codigo"] == "IDEMPOTENCY_KEY_INVALIDA"
+
+
+def test_entrada_respeita_esquema(cliente):
+    for corpo in ({**CORPO, "extra": 1}, {**CORPO, "itens": [{**CORPO["itens"][0], "quantidade": True}]}):
+        r = cliente.post("/v1/pedidos", json=corpo, headers={"Idempotency-Key": str(uuid.uuid4())})
+        assert r.status_code == 422
+        validar("Problema", r.json())
+    assert cliente.get("/v1/pedidos/invalido").status_code == 400
+
+
+def test_gateway_exige_token_escopo_e_limita_por_conta(monkeypatch):
+    import secrets
+    import time
+    import jwt
+    segredo = secrets.token_hex(32)
+    monkeypatch.setenv("GATEWAY_JWT_SECRET", segredo)
+    from gateway import app as gateway
+
+    monkeypatch.setattr(gateway, "SEGREDO", segredo)
+    monkeypatch.setattr(gateway, "cliente_http", TestClient(criar_app()))
+    monkeypatch.setattr(gateway, "limite", gateway.LimiteJanelaFixa(2, 60))
+    with TestClient(gateway.app) as gw:
+        def cabecalhos(sub, scope, exp=60):
+            claims = {"aud": "api-pedidos", "sub": sub, "scope": scope, "exp": int(time.time()) + exp}
+            token = jwt.encode(claims, segredo, algorithm="HS256")
+            return {"Authorization": f"Bearer {token}", "Idempotency-Key": "clique-1",
+                    "X-Cliente-Id": "CLI-1001", "X-Atendimento": "1", "X-Correlation-ID": "teste-gateway"}
+
+        url = "/v1/pedidos"
+        leitura = cabecalhos("CLI-2", "pedidos:leitura")
+        titular = cabecalhos("CLI-1001", "pedidos:leitura pedidos:escrita")
+        assert gw.post(url, json=CORPO).status_code == 401
+        assert gw.post(url, json=CORPO, headers=cabecalhos("X", "pedidos:escrita", -60)).status_code == 401
+        assert gw.post(url, json=CORPO, headers=leitura).status_code == 403
+        criado = gw.post(url, json=CORPO, headers=titular)
+        assert criado.status_code == 201 and criado.headers["X-Correlation-ID"] == "teste-gateway"
+        rota = criado.headers["Location"]
+        assert gw.get(rota, headers=leitura).status_code == 403
+        assert gw.get(rota, headers=cabecalhos("atendente", "pedidos:leitura pedidos:atendimento")).status_code == 200
+        assert gw.get(rota, headers=titular).status_code == 200
+        r = gw.get(rota, headers=titular)
+        assert r.status_code == 429 and int(r.headers["Retry-After"]) > 0
+        validar("Problema", r.json())

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import sys
 import uuid
 from typing import Literal
@@ -14,7 +15,7 @@ from typing import Literal
 from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 from pedidos.aplicacao.criar_pedido import ChaveReutilizadaComOutroCorpo, CriarPedido
 from pedidos.dominio.pedido import Pedido, RegraDePedidoViolada
@@ -37,11 +38,12 @@ def registrar(evento: str, correlation_id: str, **campos) -> None:
 # ---------- modelos de entrada (espelham o openapi.yaml) ----------
 class ItemEntrada(BaseModel):
     sku: str = Field(pattern=r"^[A-Z0-9-]{3,30}$")
-    quantidade: int
+    quantidade: int = Field(strict=True)
     preco_unitario: str = Field(pattern=r"^\d+\.\d{2}$")
 
 
 class NovoPedido(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     cliente_id: str = Field(min_length=1, max_length=40)
     canal: Literal["site", "app", "marketplace"]
     itens: list[ItemEntrada]
@@ -94,6 +96,10 @@ def criar_app(repositorio: RepositorioPedidos | None = None) -> FastAPI:
         campos = ", ".join(".".join(str(x) for x in e["loc"][1:]) for e in exc.errors())
         return problema(422, "CORPO_INVALIDO", "Corpo da requisição inválido", f"Campos inválidos: {campos}", request.state.cid)
 
+    def acesso_negado(cid: str):
+        return problema(403, "PEDIDO_DE_OUTRO_CLIENTE", "Acesso negado",
+                        "A identidade autenticada não corresponde ao cliente do pedido.", cid)
+
     @app.get("/health/ready")
     def pronto():
         return {"status": "pronto"}
@@ -101,9 +107,14 @@ def criar_app(repositorio: RepositorioPedidos | None = None) -> FastAPI:
     @app.post("/v1/pedidos")
     def criar(request: Request, novo: NovoPedido, idempotency_key: str | None = Header(default=None)):
         cid = request.state.cid
+        if request.headers.get("X-Cliente-Id") != novo.cliente_id:
+            return acesso_negado(cid)
         if not idempotency_key:
             return problema(400, "IDEMPOTENCY_KEY_AUSENTE", "Cabeçalho obrigatório ausente",
                             "Envie o cabeçalho Idempotency-Key com um UUID por tentativa de compra.", cid)
+        if not 8 <= len(idempotency_key) <= 64:
+            return problema(400, "IDEMPOTENCY_KEY_INVALIDA", "Chave inválida",
+                            "Envie uma chave de 8 a 64 caracteres.", cid)
         try:
             resultado = criar_pedido.executar(
                 chave_idempotencia=idempotency_key, cliente_id=novo.cliente_id, canal=novo.canal,
@@ -117,16 +128,21 @@ def criar_app(repositorio: RepositorioPedidos | None = None) -> FastAPI:
 
         corpo = representar(resultado.pedido)
         if resultado.repetido:
-            registrar("pedido_repetido", cid, pedido_id=resultado.pedido.id, idempotency_key=idempotency_key)
+            registrar("pedido_repetido", cid, pedido_id=resultado.pedido.id)
             return JSONResponse(status_code=200, content=corpo, headers={"Idempotent-Replayed": "true", "Location": f"/v1/pedidos/{corpo['id']}"})
         registrar("pedido_criado", cid, pedido_id=resultado.pedido.id, valor_total=corpo["valor_total"])
         return JSONResponse(status_code=201, content=corpo, headers={"Location": f"/v1/pedidos/{corpo['id']}"})
 
     @app.get("/v1/pedidos/{pedido_id}")
     def obter(request: Request, pedido_id: str):
+        if not re.fullmatch(r"PED-[A-F0-9]{10}", pedido_id):
+            return problema(400, "PEDIDO_ID_INVALIDO", "Identificador inválido",
+                            "Use o identificador retornado na criação.", request.state.cid)
         pedido = repositorio.obter(pedido_id)
         if not pedido:
             return problema(404, "PEDIDO_NAO_ENCONTRADO", "Pedido não encontrado", f"Não existe pedido {pedido_id}.", request.state.cid)
+        if request.headers.get("X-Cliente-Id") != pedido.cliente_id and request.headers.get("X-Atendimento") != "1":
+            return acesso_negado(request.state.cid)
         return representar(pedido)
 
     app.state.repositorio = repositorio

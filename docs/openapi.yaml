@@ -27,7 +27,7 @@ paths:
       summary: Cria um pedido com efeito único por Idempotency-Key
       description: |
         O cliente gera um UUID por tentativa de compra e o reenvia em toda nova tentativa (clique duplo,
-        perda de conexão). A mesma chave com o mesmo corpo devolve o pedido original com 200 e o
+        perda de conexão). Na mesma conta, a mesma chave com o mesmo corpo devolve o pedido original com 200 e o
         cabeçalho Idempotent-Replayed. A mesma chave com outro corpo devolve 409.
       security:
         - oauth2: [pedidos:escrita]
@@ -84,7 +84,7 @@ paths:
       tags: [pedidos]
       operationId: obterPedido
       summary: Consulta um pedido
-      description: Devolve a situação atual do pedido. O cliente só consulta os próprios pedidos; o atendimento consulta qualquer um.
+      description: Devolve a situação atual do pedido. O cliente só consulta os próprios pedidos. A consulta de terceiros exige também pedidos:atendimento.
       security:
         - oauth2: [pedidos:leitura]
       parameters:
@@ -101,8 +101,17 @@ paths:
               schema: { $ref: '#/components/schemas/Pedido' }
         '401': { $ref: '#/components/responses/Problema' }
         '403': { $ref: '#/components/responses/Problema' }
+        '400': { $ref: '#/components/responses/Problema' }
+        '504': { $ref: '#/components/responses/Problema' }
         '404': { $ref: '#/components/responses/Problema' }
-        '429': { $ref: '#/components/responses/Problema' }
+        '429':
+          description: Limite de tráfego excedido
+          headers:
+            Retry-After:
+              schema: { type: integer }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
 components:
   securitySchemes:
     oauth2:
@@ -118,6 +127,7 @@ components:
           authorizationUrl: https://auth.loja-aurora.example/oauth2/authorize
           tokenUrl: https://auth.loja-aurora.example/oauth2/token
           scopes:
+            pedidos:atendimento: Consultar pedidos de terceiros com permissão de leitura
             pedidos:leitura: Consultar os próprios pedidos
             pedidos:escrita: Criar pedidos
   parameters:
@@ -177,7 +187,7 @@ components:
         canal: { type: string, enum: [site, app, marketplace] }
         situacao:
           type: string
-          enum: [recebido, confirmado, cancelado, requer_intervencao]
+          examples: [recebido, confirmado, cancelado, requer_intervencao]
           description: Novos valores podem ser acrescentados; consumidores devem tratar valor desconhecido como "em processamento".
         itens:
           type: array
