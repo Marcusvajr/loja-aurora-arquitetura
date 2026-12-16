@@ -2,11 +2,11 @@
 
 **Estado:** aceita
 
-**Data:** 2026-12-15
+**Data:** 2026-12-14
 
 ## Contexto
 
-Depois que o pedido é confirmado, Fiscal, Notificações e Entrega precisam reagir sem que o serviço de Pedidos dependa deles (C6). Uma mensagem não pode gerar dois efeitos (C5), e precisa dar para rastrear o caminho de um pedido entre os serviços (C7). O volume é baixo: menos de 10 eventos por segundo no pico da Black Friday. A equipe não tem time de infraestrutura. Este registro decide a topologia, a tecnologia e as garantias de entrega. O conteúdo dos eventos está no contrato `pedido-confirmado.yaml`.
+Depois que o pedido é confirmado, Fiscal, Notificações e Entrega precisam reagir sem que o serviço de Pedidos dependa deles (C6). Uma mensagem não pode gerar dois efeitos (C5), e precisa dar para rastrear o caminho de um pedido entre os serviços (C7). A hipótese inicial é de 8 eventos de pedido por segundo no pico, antes das cópias e dos reenvios. A equipe não tem time de infraestrutura. Este registro decide a topologia, a tecnologia e as garantias de entrega. O conteúdo dos eventos está no contrato `pedido-confirmado.yaml`.
 
 ## Forças
 
@@ -18,10 +18,12 @@ Depois que o pedido é confirmado, Fiscal, Notificações e Entrega precisam rea
 
 ## Alternativas
 
-1. **Kafka gerenciado (Amazon MSK).** *Log* distribuído, com releitura do histórico e alto volume. Exige planejar partições, retenção e capacidade, e cobra pelo cluster ligado o tempo todo.
-2. **RabbitMQ gerenciado (Amazon MQ).** Bom *fan-out* e DLQ nativa. Ainda é uma instância de corretor para dimensionar e atualizar.
-3. **Amazon SNS + SQS.** Tópico com uma fila por consumidor, DLQ nativa, FIFO com ordem por chave, sem servidor para operar e cobrança por mensagem.
-4. **Chamadas HTTP diretas do serviço de Pedidos para cada consumidor.** Sem infraestrutura nova, mas Pedidos passa a depender da disponibilidade de todos os consumidores, que é o problema do I4.
+| Alternativa | Independência dos consumidores | Ordem e repetição | Operação |
+| --- | --- | --- | --- |
+| Kafka | Grupo por consumidor | Ordem na partição e releitura | Planejar partições e retenção |
+| RabbitMQ | Fila por assinatura | Ordenar consumo exige cuidados | Dimensionar o broker |
+| SNS e SQS | Fila e DLQ por assinatura | Grupo FIFO e inbox | Gerenciar políticas e alarmes |
+| HTTP direto | Falha pode bloquear a origem | Repetição a cargo da aplicação | Sem broker, mais acoplamento |
 
 ## Decisão
 
@@ -29,17 +31,18 @@ Adotar **Amazon SNS + SQS**: um tópico por domínio (FIFO para pedidos e pós-v
 
 O caso do **LinkedIn** é usado aqui como argumento a favor e contra. A favor da arquitetura orientada a eventos: quando o LinkedIn saiu do monólito Leo para mais de 150 serviços síncronos, cada nova reação a uma ação do usuário exigia mais uma integração presa à origem. A empresa criou o Kafka em 2011 para que a origem publicasse uma vez e cada sistema interessado lesse no próprio ritmo. A Loja Aurora tem o mesmo formato de problema em escala pequena: a confirmação do pedido precisa de reação de três sistemas, e o incidente I4 mostrou o que acontece quando a origem depende de todos de forma síncrona. Por isso a decisão é publicar eventos, e não chamar cada consumidor.
 
-Contra o Kafka, neste momento: o LinkedIn chegou a trilhões de mensagens por dia e precisou criar ferramentas próprias só para operar os clusters (Cruise Control, Brooklin, Bean Counter). O Kafka resolve volume e releitura de histórico, e a Loja Aurora não tem nenhum dos dois: são menos de 1 milhão de mensagens por mês e nenhum consumidor precisa reler eventos antigos. Adotar o Kafka seria pegar a solução do LinkedIn sem ter o problema do LinkedIn, com um custo de operação que a equipe não tem como pagar. SNS + SQS entrega o desacoplamento que o caso ensina sem esse custo.
+Contra o Kafka, neste momento: o LinkedIn chegou a trilhões de mensagens por dia e precisou criar ferramentas próprias só para operar os clusters (Cruise Control, Brooklin, Bean Counter). O Kafka resolve volume e releitura de histórico, e a Loja Aurora não tem nenhum dos dois: com 3 mil pedidos por dia e quatro eventos por pedido, a hipótese é de 360 mil eventos de origem em 30 dias, sem incluir cópias, reenvios ou mudanças de estoque. Nenhum consumidor exige releitura de histórico. Adotar o Kafka seria pegar a solução do LinkedIn sem ter o problema do LinkedIn, com um custo de operação que a equipe não tem como pagar. SNS + SQS entrega o desacoplamento que o caso ensina sem esse custo.
 
 ## Consequências
 
-- **Positivas:** nada para operar; um consumidor novo só assina o tópico; cada consumidor tem fila, ritmo e DLQ próprios; custo baixo; teste local com Moto.
-- **Negativas:** dependência de um serviço da AWS (*lock-in*, tratado no ADR-006); sem releitura de histórico; filas FIFO têm limite de vazão (300 operações por segundo sem envio em lote), suficiente hoje mas a acompanhar.
+- **Positivas:** sem servidores de mensageria para administrar; um consumidor novo só assina o tópico; cada consumidor tem fila, ritmo e DLQ próprios; custo baixo; teste local com Moto.
+- **Negativas:** dependência de um serviço da AWS (*lock-in*, tratado no ADR-006); sem releitura de histórico; é preciso acompanhar vazão, retenção e atraso por fila.
 - **Trabalho adicional:** tabela de outbox e *relay* no serviço de Pedidos; tabela de inbox em cada consumidor; alarme de DLQ e de idade da mensagem mais antiga; procedimento de *redrive*.
 - **Risco aceito:** atraso de alguns segundos entre a confirmação do pedido e a emissão da nota.
 
 ## Evidências
 
+- [Caso LinkedIn no Módulo 5](https://marco-mendes.github.io/arquitetura-software/modulo-5-eventos/casos-reais/) e [aplicação à Loja Aurora](../docs/6-eventos.md).
 - [POC 2](../poc/2-fechamento-de-pedido/evidencia.md), com SNS e SQS simulados pelo Moto: o mesmo evento publicado duas vezes gera uma só nota fiscal, e uma mensagem fora do contrato vai para a DLQ depois de 3 recebimentos.
 - [`pedido-confirmado.yaml`](../docs/pedido-confirmado.yaml): contrato validado pelos consumidores da POC 2.
 
