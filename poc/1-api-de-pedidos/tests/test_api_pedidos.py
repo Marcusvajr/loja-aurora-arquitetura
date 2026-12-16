@@ -155,3 +155,47 @@ def test_gateway_exige_token_escopo_e_limita_por_conta(monkeypatch):
         r = gw.get(rota, headers=titular)
         assert r.status_code == 429 and int(r.headers["Retry-After"]) > 0
         validar("Problema", r.json())
+
+
+class _UpstreamSemResposta:
+    """Cliente HTTP falso: simula a API de Pedidos estourando o prazo de 2 s do gateway."""
+
+    def __init__(self, httpx):
+        self.httpx, self.chamadas = httpx, 0
+
+    def request(self, metodo, caminho, **_):
+        self.chamadas += 1
+        raise self.httpx.ReadTimeout("prazo esgotado", request=self.httpx.Request(metodo, "http://pedidos" + caminho))
+
+
+@pytest.mark.parametrize("metodo, caminho", [("POST", "/v1/pedidos"), ("GET", "/v1/pedidos/PED-0000000001")])
+def test_gateway_responde_504_quando_api_nao_responde(monkeypatch, metodo, caminho):
+    import secrets
+    import time
+    import jwt
+    from tests.contrato import ESPEC
+    segredo = secrets.token_hex(32)
+    monkeypatch.setenv("GATEWAY_JWT_SECRET", segredo)
+    from gateway import app as gateway
+
+    upstream = _UpstreamSemResposta(gateway.httpx)
+    monkeypatch.setattr(gateway, "SEGREDO", segredo)
+    monkeypatch.setattr(gateway, "cliente_http", upstream)
+    monkeypatch.setattr(gateway, "limite", gateway.LimiteJanelaFixa(10, 60))
+    claims = {"aud": "api-pedidos", "sub": "CLI-1001", "scope": "pedidos:leitura pedidos:escrita",
+              "exp": int(time.time()) + 60}
+    cabecalhos = {"Authorization": f"Bearer {jwt.encode(claims, segredo, algorithm='HS256')}",
+                  "Idempotency-Key": "clique-timeout-1", "X-Correlation-ID": "consulta-pedido-01"}
+
+    with TestClient(gateway.app) as gw:
+        r = gw.request(metodo, caminho, json=CORPO if metodo == "POST" else None, headers=cabecalhos)
+
+    assert upstream.chamadas == 1
+    assert r.status_code == 504
+    assert r.headers["content-type"] == "application/problem+json"
+    assert r.headers["X-Correlation-ID"] == "consulta-pedido-01"
+    validar("Problema", r.json())
+    exemplo = ESPEC["components"]["responses"]["TempoEsgotado"]["content"]["application/problem+json"]["example"]
+    assert r.json() == exemplo
+    operacao = ESPEC["paths"]["/v1/pedidos" if metodo == "POST" else "/v1/pedidos/{pedido_id}"][metodo.lower()]
+    assert operacao["responses"]["504"] == {"$ref": "#/components/responses/TempoEsgotado"}
