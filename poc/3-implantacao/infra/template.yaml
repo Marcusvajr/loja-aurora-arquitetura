@@ -1,0 +1,75 @@
+# Infraestrutura como código (AWS SAM). Referência para produção; a POC cria os mesmos recursos no Moto (infra/recursos.py).
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Loja Aurora - geração de miniaturas do catálogo acionada por evento
+
+Parameters:
+  Ambiente:
+    Type: String
+    AllowedValues: [homologacao, producao]
+
+Resources:
+  BucketOriginais:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub aurora-catalogo-imagens-originais-${Ambiente}
+      NotificationConfiguration:
+        QueueConfigurations:
+          - Event: s3:ObjectCreated:*
+            Queue: !GetAtt FilaEventos.Arn
+            Filter: { S3Key: { Rules: [ { Name: prefix, Value: produtos/ } ] } }
+
+  BucketMiniaturas:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub aurora-catalogo-imagens-miniaturas-${Ambiente}
+
+  FilaEventosDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600   # 14 dias para análise
+
+  FilaEventos:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 180            # 6x o timeout da função
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt FilaEventosDLQ.Arn
+        maxReceiveCount: 3
+
+  FuncaoMiniaturas:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      Handler: funcao.handler.handler
+      CodeUri: .
+      MemorySize: 512
+      Timeout: 30
+      ReservedConcurrentExecutions: 20  # protege o custo no pico de importação do catálogo
+      Environment:
+        Variables:
+          BUCKET_MINIATURAS: !Ref BucketMiniaturas
+          MINIATURA_TAMANHO: "256"
+      Policies:
+        - S3ReadPolicy: { BucketName: !Sub aurora-catalogo-imagens-originais-${Ambiente} }
+        - S3CrudPolicy: { BucketName: !Ref BucketMiniaturas }
+      Events:
+        Fila:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt FilaEventos.Arn
+            BatchSize: 10
+            FunctionResponseTypes: [ReportBatchItemFailures]
+
+  AlarmeDLQ:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Mensagem na DLQ de miniaturas
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [ { Name: QueueName, Value: !GetAtt FilaEventosDLQ.QueueName } ]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
