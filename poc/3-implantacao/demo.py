@@ -20,7 +20,7 @@ def foto_de_produto(largura: int, altura: int) -> bytes:
 with mock_aws():
     r = criar()
     s3, sqs = r["s3"], r["sqs"]
-    print("### 1. Recursos criados (infra/recursos.py, espelho do infra/template.yaml)")
+    print("### 1. Recursos criados (infra/recursos.py, simulação de buckets e filas)")
     print("buckets:", [b["Name"] for b in s3.list_buckets()["Buckets"]])
     print("filas:  ", [u.rsplit("/", 1)[1] for u in sqs.list_queues()["QueueUrls"]])
     print("redrive:", sqs.get_queue_attributes(QueueUrl=r["fila"], AttributeNames=["RedrivePolicy"])["Attributes"]["RedrivePolicy"])

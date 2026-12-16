@@ -9,10 +9,27 @@ Parameters:
     AllowedValues: [homologacao, producao]
 
 Resources:
+  PermissaoDeEnvio:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref FilaEventos]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: s3.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt FilaEventos.Arn
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnEquals:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:s3:::aurora-originais-${AWS::AccountId}-${AWS::Region}-${Ambiente}
   BucketOriginais:
+    DependsOn: PermissaoDeEnvio
     Type: AWS::S3::Bucket
     Properties:
-      BucketName: !Sub aurora-catalogo-imagens-originais-${Ambiente}
+      BucketName: !Sub aurora-originais-${AWS::AccountId}-${AWS::Region}-${Ambiente}
       NotificationConfiguration:
         QueueConfigurations:
           - Event: s3:ObjectCreated:*
@@ -22,7 +39,7 @@ Resources:
   BucketMiniaturas:
     Type: AWS::S3::Bucket
     Properties:
-      BucketName: !Sub aurora-catalogo-imagens-miniaturas-${Ambiente}
+      BucketName: !Sub aurora-miniaturas-${AWS::AccountId}-${AWS::Region}-${Ambiente}
 
   FilaEventosDLQ:
     Type: AWS::SQS::Queue
@@ -41,8 +58,8 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Runtime: python3.12
-      Handler: funcao.handler.handler
-      CodeUri: .
+      Handler: handler.handler
+      CodeUri: ../funcao/
       MemorySize: 512
       Timeout: 30
       ReservedConcurrentExecutions: 20  # protege o custo no pico de importação do catálogo
@@ -51,8 +68,8 @@ Resources:
           BUCKET_MINIATURAS: !Ref BucketMiniaturas
           MINIATURA_TAMANHO: "256"
       Policies:
-        - S3ReadPolicy: { BucketName: !Sub aurora-catalogo-imagens-originais-${Ambiente} }
-        - S3CrudPolicy: { BucketName: !Ref BucketMiniaturas }
+        - S3ReadPolicy: { BucketName: !Ref BucketOriginais }
+        - S3WritePolicy: { BucketName: !Ref BucketMiniaturas }
       Events:
         Fila:
           Type: SQS

@@ -2,11 +2,11 @@
 
 Função que gera a miniatura de cada foto de produto enviada ao catálogo. O upload no bucket de originais gera um evento, o evento vai para uma fila SQS com DLQ, e a função lê a fila, gera a miniatura em WebP e grava no bucket de miniaturas. S3 e SQS são simulados pelo Moto, sem conta na AWS.
 
-Escolhi a opção B porque ela exercita o modelo de execução que o [ADR-006](../../adr/ADR-006-modelo-de-execucao.md) adota para tarefas assíncronas e irregulares do catálogo, e porque roda em qualquer computador sem Docker nem Kubernetes. A implantação em contêiner dos serviços síncronos (opção A) está descrita na [Parte 7](../../docs/7-nuvem-e-implantacao.md), com os manifestos de Deployment, prontidão, vitalidade e *rollout*.
+Escolhi a opção B porque ela exercita o modelo de execução que o [ADR-006](../../adr/ADR-006-modelo-de-execucao.md) adota para tarefas assíncronas e irregulares do catálogo, e porque roda em qualquer computador sem Docker nem Kubernetes. A implantação em contêiner dos serviços síncronos (opção A) está descrita na [Parte 7](../../docs/7-nuvem-e-implantacao.md), como alternativa conceitual, sem manifestos executados.
 
 ## Por que miniaturas no caso da Loja Aurora
 
-A importação do catálogo do fornecedor (Parte 2) traz lotes de milhares de fotos de uma vez, poucas vezes por semana. A página de produto precisa de imagens pequenas para cumprir o cenário C1 (p95 de 300 ms). Uma função paga só pelo processamento, escala sozinha durante o lote e fica parada no resto do tempo, o que é mais barato que um contêiner sempre ligado.
+Como hipótese de dimensionamento, a importação do catálogo do fornecedor (Parte 2) traz lotes de milhares de fotos de uma vez, poucas vezes por semana. A página de produto precisa de imagens pequenas para cumprir o cenário C1 (p95 de 300 ms). Uma função paga só pelo processamento, escala sozinha durante o lote e fica parada no resto do tempo, o que pode reduzir o custo em relação a um contêiner sempre ligado, dependendo do volume.
 
 ## Fluxo
 
@@ -32,32 +32,30 @@ flowchart LR
 │   └── executor_local.py   faz o papel do mapeamento SQS -> Lambda na execução local
 ├── infra/
 │   ├── template.yaml       infraestrutura como código (AWS SAM): buckets, fila, DLQ, função, alarme
-│   └── recursos.py         cria os mesmos recursos no Moto
-├── tests/test_funcao.py    5 testes
+│   └── recursos.py         simula buckets, notificações e filas
+├── tests/test_funcao.py    testes de miniatura, lote misto e DLQ
 ├── demo.py                 upload válido e upload corrompido
 └── evidencia.md            saída das execuções
 ```
 
 ## Como executar
 
-Pré-requisito: Python 3.11 ou mais recente.
+Use Python 3.13, versão usada na validação. Execute nesta pasta. No PowerShell, use os comandos abaixo. No Linux ou macOS, troque a linha de ativação por `source .venv/bin/activate`.
 
-```bash
+```powershell
 python -m venv .venv
-# Windows (PowerShell): .venv\Scripts\Activate.ps1
-# macOS/Linux:          source .venv/bin/activate
-pip install -r requirements.txt
-
-python -m pytest -v
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pytest -v --no-header
 python demo.py
 ```
 
-Para implantar na AWS de verdade (não feito neste trabalho): `sam build && sam deploy --parameter-overrides Ambiente=homologacao`.
+O teste usa o Moto para S3 e SQS e chama o handler em Python. A implantação na AWS, o IAM e o alarme ficam fora da simulação. O [template SAM](infra/template.yaml) usa o código de `funcao/` com dependências próprias. Para verificar o arquivo sem criar recursos, use `cfn-lint -r sa-east-1 -t infra/template.yaml` com o cfn-lint instalado.
 
 ## Decisões da POC
 
 - **Fila entre o S3 e a função.** O S3 poderia chamar a função direto, mas a fila dá nova tentativa controlada, DLQ e absorve o pico de um lote grande sem perder eventos.
-- **`ReportBatchItemFailures`.** Quando uma foto do lote falha, só ela volta para a fila. As outras nove são apagadas.
+- **`ReportBatchItemFailures`.** Quando uma foto do lote falha, só ela volta para a fila. Cada mensagem bem-sucedida é removida. Uma mensagem pode conter vários registros do S3. Nesse caso, a repetição sobrescreve a mesma chave de destino.
 - **Evento de teste ignorado.** O S3 envia um `s3:TestEvent` ao configurar a notificação. A função o reconhece e não o trata como erro.
 - **Concorrência reservada de 20** no template, para que um lote enorme não estoure o custo nem a cota da conta.
 - **Configuração por variável de ambiente** (`BUCKET_MINIATURAS`, `MINIATURA_TAMANHO`), conforme o fator III dos doze fatores.

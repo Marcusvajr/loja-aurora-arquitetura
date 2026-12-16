@@ -1,4 +1,4 @@
 boto3==1.45.0
 moto==5.2.7
 pillow==13.0.0
-pytest>=8
+pytest==9.2.0

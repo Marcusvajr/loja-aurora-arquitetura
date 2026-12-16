@@ -1,4 +1,4 @@
-"""Cria no Moto os mesmos recursos descritos em infra/template.yaml (infraestrutura como código)."""
+"""Cria no Moto os buckets e as filas descritos em infra/template.yaml (infraestrutura como código)."""
 import json
 
 import boto3
