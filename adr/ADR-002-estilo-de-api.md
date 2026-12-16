@@ -20,11 +20,13 @@ A Loja Aurora expõe o backend para o site, o aplicativo, o marketplace parceiro
 
 | Alternativa | Compatibilidade | Consulta e cache | Custo para o parceiro |
 | --- | --- | --- | --- |
-| REST | OpenAPI e comparação entre versões | GET cacheável | Cliente HTTP comum |
-| GraphQL | Depreciação por campo | Cache depende da consulta | Esquema e limites de custo |
-| gRPC | Protobuf com números de campo estáveis | Cache próprio | Suporte a HTTP/2 e ferramentas |
-| Integração atual | Quebra pode passar sem teste | Depende da rota | Pouca mudança imediata |
-| WebSocket | Exige versionar mensagens | Sem cache HTTP de mensagens | Reconexão e controle de sessão |
+| REST | O OpenAPI permite comparar versões e detectar campos removidos. | O catálogo público admite cache por GET. Pedidos pessoais exigem resposta privada. | O parceiro utiliza um cliente HTTP comum e precisa manter a chave nas novas tentativas. |
+| GraphQL | É possível marcar campos antigos como obsoletos antes da remoção. | O cache precisa distinguir as consultas, as variáveis e o acesso de cada usuário. | O parceiro escolhe os campos, mas precisa conhecer o esquema e os limites de consulta. |
+| gRPC | O Protobuf permite adicionar campos se a numeração existente for preservada. | O cliente precisa implementar uma estratégia específica para reaproveitar respostas. | A integração exige suporte a HTTP/2 e ferramentas para trabalhar com o contrato. |
+| Integração atual | Uma renomeação pode passar despercebida até o aplicativo antigo tentar ler a resposta. | A política de cache de cada rota depende de como ela foi implementada. | Evita uma migração imediata, mas mantém o risco de incompatibilidade do incidente I5. |
+| WebSocket | Cada tipo de mensagem precisa de regras de evolução. | O cache HTTP convencional não reutiliza as mensagens de uma conexão aberta. | O parceiro precisa reconectar e recuperar as atualizações perdidas. |
+
+Para a Aurora, a compatibilidade com aplicativos antigos e o custo de integração do marketplace pesam mais que a flexibilidade de consultar campos individuais. Em troca, a equipe precisa manter as versões em paralelo durante a migração.
 
 ## Decisão
 
