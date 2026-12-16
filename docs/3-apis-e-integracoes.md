@@ -55,17 +55,18 @@ Decisões do contrato:
 | 401 | `TOKEN_AUSENTE`, `TOKEN_INVALIDO` | Gateway | Sem token, token expirado ou assinatura inválida | Renovar o token e repetir |
 | 403 | `ESCOPO_INSUFICIENTE` | Gateway | Token sem o escopo da operação | Não repetir; pedir o escopo |
 | 403 | `PEDIDO_DE_OUTRO_CLIENTE` | API | Cliente tentando criar ou consultar pedido em nome de outra conta | Não repetir |
+| 404 | `ROTA_NAO_PUBLICADA` | Gateway | Método ou caminho sem regra de encaminhamento na POC | Conferir o método e a URL antes de repetir |
 | 404 | `PEDIDO_NAO_ENCONTRADO` | API | Pedido inexistente | Não repetir |
 | 409 | `IDEMPOTENCY_KEY_REUTILIZADA` | API | Mesma chave com corpo diferente | Gerar nova chave só se for uma nova compra |
 | 422 | `CORPO_INVALIDO` | API | Corpo fora do esquema | Corrigir o corpo |
 | 422 | `PEDIDO_SEM_ITENS`, `PEDIDO_COM_ITENS_DEMAIS`, `QUANTIDADE_INVALIDA`, `SKU_REPETIDO`, `PRECO_INVALIDO` | API (domínio) | Regra de pedido violada | Mostrar a mensagem ao cliente |
 | 429 | `LIMITE_EXCEDIDO` | Gateway | Cota do consumidor estourada | Esperar o tempo de `Retry-After` |
 | 503 | `SERVICO_INDISPONIVEL` | API | Dependência obrigatória fora do ar | Repetir com a mesma chave, com espera exponencial |
-| 504 | `UPSTREAM_INDISPONIVEL` | Gateway | A API não respondeu no prazo de 2 s | Repetir com a mesma chave |
+| 504 | `UPSTREAM_INDISPONIVEL` | Gateway | O gateway não obteve resposta da API no prazo de 2 s | No POST, reenviar o mesmo corpo com a mesma chave. No GET, consultar o mesmo pedido |
 
 A POC 1 usa o identificador autenticado para verificar a titularidade. Simula o valor do item informado no corpo. Em produção, antes da reserva, Pedidos confere a cotação da Vitrine e interrompe o fechamento se houver divergência. O `503` está previsto para a indisponibilidade de uma dependência obrigatória e não é simulado nesta API.
 
-Regra geral: erros `4xx` não são repetidos, exceto `401` (depois de renovar o token) e `429` (depois do `Retry-After`). Erros `5xx` podem ser repetidos com a mesma `Idempotency-Key`, que garante que a repetição não cria um segundo pedido.
+Regra geral: erros `4xx` não são repetidos, exceto `401` (depois de renovar o token) e `429` (depois do `Retry-After`). Diante de um `504`, o cliente não sabe se a gravação terminou. Ao repetir a criação, precisa manter a conta, a chave e o corpo originais. A consulta por GET não exige essa chave.
 
 ## 3.5 Evolução do contrato
 
@@ -96,7 +97,7 @@ flowchart LR
     tA --> extT["API da transportadora"]
 ```
 
-*Figura 1 — Portas e plugins dos adaptadores externos. Fonte: elaboração do projeto com apoio de IA.*
+*Figura 1 — Portas e plugins dos adaptadores externos. Fonte: projeto Loja Aurora.*
 
 **Leitura textual da figura:** o módulo de Pedidos conversa com uma porta chamada ProvedorPagamento, que tem três operações: autorizar, capturar e estornar. Essa porta é implementada pelo plugin do provedor A, e um provedor B pode entrar depois sem mudar Pedidos. O módulo de Entrega conversa com a porta Transportadora, com as operações cotar, solicitar coleta e rastrear. Ela tem o plugin da transportadora A e um plugin de contingência que calcula o frete por uma tabela local. Só os plugins chamam as APIs externas.
 

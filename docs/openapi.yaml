@@ -78,7 +78,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problema' }
         '503': { $ref: '#/components/responses/Problema' }
-        '504': { $ref: '#/components/responses/Problema' }
+        '504': { $ref: '#/components/responses/TempoEsgotado' }
   /v1/pedidos/{pedido_id}:
     get:
       tags: [pedidos]
@@ -102,7 +102,7 @@ paths:
         '401': { $ref: '#/components/responses/Problema' }
         '403': { $ref: '#/components/responses/Problema' }
         '400': { $ref: '#/components/responses/Problema' }
-        '504': { $ref: '#/components/responses/Problema' }
+        '504': { $ref: '#/components/responses/TempoEsgotado' }
         '404': { $ref: '#/components/responses/Problema' }
         '429':
           description: Limite de tráfego excedido
@@ -149,6 +149,23 @@ components:
     CorrelationId:
       schema: { type: string }
   responses:
+    TempoEsgotado:
+      description: |
+        O gateway não recebeu a resposta da API de Pedidos no prazo esperado.
+        No POST, o pedido pode ter sido registrado. Reenvie o mesmo corpo com a mesma
+        Idempotency-Key. No GET, repita a consulta pelo identificador do pedido.
+      headers:
+        X-Correlation-ID: { $ref: '#/components/headers/CorrelationId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+          example:
+            type: https://loja-aurora.example/erros/upstream-indisponivel
+            title: UPSTREAM_INDISPONIVEL
+            status: 504
+            detail: A API de Pedidos não respondeu no prazo.
+            codigo: UPSTREAM_INDISPONIVEL
+            correlation_id: consulta-pedido-01
     Problema:
       description: Erro no formato Problem Details (RFC 9457)
       content:
