@@ -171,7 +171,7 @@ Toda chamada síncrona tem prazo. Sem prazo, uma dependência lenta prende as co
 
 | Chamada | Prazo | Nova tentativa | Disjuntor | Se falhar |
 | --- | --- | --- | --- | --- |
-| Gateway → Pedidos | 2 s | Não (o cliente repete com a mesma chave) | Não | `504` para o cliente |
+| Gateway → Pedidos | 2 s | O gateway não repete. O cliente mantém a chave ao repetir o POST | Não | `502` em falha de comunicação ou `504` se o prazo esgotar |
 | Pedidos → Estoque (reservar) | 500 ms | 3 tentativas com intervalos de 50 e 100 ms | Sim | Sem saldo, cancelar. Sem resposta, conciliar a reserva |
 | Pedidos → Pagamentos (autorizar) | 3 s (na POC, 0,5 s) | 3 tentativas com o mesmo `pedido_id` | Sim, abre com 5 falhas seguidas ou 50% em 20 chamadas | Recusa libera o estoque. Resultado incerto mantém a reserva |
 | Pedidos → Estoque (liberar) | 500 ms | 3 vezes | Não | Pedido em `requer_intervencao` |

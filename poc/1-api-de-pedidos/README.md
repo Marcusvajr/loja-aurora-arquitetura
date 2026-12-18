@@ -57,6 +57,14 @@ curl -i -X POST http://127.0.0.1:8000/v1/pedidos \
   -d '{"cliente_id":"CLI-1001","canal":"app","itens":[{"sku":"LIQ-0001","quantidade":1,"preco_unitario":"349.90"}]}'
 ```
 
+## Falhas entre o gateway e a API
+
+O gateway faz uma chamada por requisição. Uma falha de comunicação, como a recusa da conexão, gera `502`. O tempo esgotado gera `504`. O teste de reenvio simula a perda da resposta depois que a API gravou o pedido. Ao repetir o POST com a mesma conta, chave e corpo, o cliente recebe o pedido original com `200` e `Idempotent-Replayed: true`.
+
+Para conferir apenas esses cenários, execute `python -m pytest -v -k "distingue_falhas or reenvio_apos"` nesta pasta. Os testes simulam a falha de rede. A gravação e a consulta usam a API e o SQLite da POC.
+
+Na demonstração, o cliente e o gateway acessam os serviços locais diretamente. Se o gateway apontar para um servidor externo, o cliente HTTP continua usando as configurações de proxy do ambiente.
+
 ## Simplificações da POC
 
 - O gateway é um processo Python pequeno que usa `gateway/politicas.yaml`. O arquivo `gateway/kong.yml` ilustra plugins e rotas, sem configurar toda a autenticação de produção. Isso deixa a POC executável sem Docker.

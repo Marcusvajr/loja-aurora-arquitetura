@@ -36,8 +36,8 @@ O contrato está em [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1) e foi escrito a
 
 | Operação | O que faz | Respostas |
 | --- | --- | --- |
-| `POST /v1/pedidos` | Cria um pedido. Exige `Idempotency-Key`. | `201` criado, `200` repetição da mesma chave, `400`, `401`, `403`, `409`, `422`, `429`, `503`, `504` |
-| `GET /v1/pedidos/{pedido_id}` | Consulta um pedido | `200`, `400`, `401`, `403`, `404`, `429`, `504` |
+| `POST /v1/pedidos` | Cria um pedido. Exige `Idempotency-Key`. | `201` criado, `200` repetição da mesma chave, `400`, `401`, `403`, `409`, `422`, `429`, `502`, `503`, `504` |
+| `GET /v1/pedidos/{pedido_id}` | Consulta um pedido | `200`, `400`, `401`, `403`, `404`, `429`, `502`, `504` |
 
 Decisões do contrato:
 
@@ -61,12 +61,15 @@ Decisões do contrato:
 | 422 | `CORPO_INVALIDO` | API | Corpo fora do esquema | Corrigir o corpo |
 | 422 | `PEDIDO_SEM_ITENS`, `PEDIDO_COM_ITENS_DEMAIS`, `QUANTIDADE_INVALIDA`, `SKU_REPETIDO`, `PRECO_INVALIDO` | API (domínio) | Regra de pedido violada | Mostrar a mensagem ao cliente |
 | 429 | `LIMITE_EXCEDIDO` | Gateway | Cota do consumidor estourada | Esperar o tempo de `Retry-After` |
+| 502 | `FALHA_COMUNICACAO_PEDIDOS` | Gateway | Falha de comunicação com a API, como conexão recusada | Aguardar antes de tentar novamente. Manter a mesma chave e o mesmo corpo no POST |
 | 503 | `SERVICO_INDISPONIVEL` | API | Dependência obrigatória fora do ar | Repetir com a mesma chave, com espera exponencial |
 | 504 | `UPSTREAM_INDISPONIVEL` | Gateway | O gateway não obteve resposta da API no prazo de 2 s | No POST, reenviar o mesmo corpo com a mesma chave. No GET, consultar o mesmo pedido |
 
 A POC 1 usa o identificador autenticado para verificar a titularidade. Simula o valor do item informado no corpo. Em produção, antes da reserva, Pedidos confere a cotação da Vitrine e interrompe o fechamento se houver divergência. O `503` está previsto para a indisponibilidade de uma dependência obrigatória e não é simulado nesta API.
 
-Regra geral: erros `4xx` não são repetidos, exceto `401` (depois de renovar o token) e `429` (depois do `Retry-After`). Diante de um `504`, o cliente não sabe se a gravação terminou. Ao repetir a criação, precisa manter a conta, a chave e o corpo originais. A consulta por GET não exige essa chave.
+Regra geral: erros `4xx` não são repetidos, exceto `401` (depois de renovar o token) e `429` (depois do `Retry-After`). O gateway faz uma única tentativa por requisição. Se o cliente receber `502` ou `504`, a falha pode ter ocorrido depois da gravação. A consulta por GET não exige chave de idempotência.
+
+Por exemplo, a API grava o pedido, mas o gateway recebe um erro de tempo esgotado ao ler a resposta. O aplicativo recebe `504` e reenvia o POST com a mesma conta, chave e corpo. A API recupera o pedido original e retorna `200` com `Idempotent-Replayed: true`. Gerar uma chave nova nessa situação pode duplicar a compra.
 
 ## 3.5 Evolução do contrato
 

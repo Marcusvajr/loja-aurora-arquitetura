@@ -17,6 +17,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx2 as httpx
 import jwt
@@ -63,7 +64,9 @@ class LimiteJanelaFixa:
 
 limite = LimiteJanelaFixa(POLITICAS["limite_de_trafego"]["requisicoes"], POLITICAS["limite_de_trafego"]["janela_segundos"])
 app = FastAPI(title="Gateway - Loja Aurora")
-cliente_http = httpx.Client(base_url=UPSTREAM, timeout=2.0)  # prazo explícito para o upstream
+# A POC local funciona mesmo em máquinas que definem um proxy SOCKS global.
+local = urlsplit(UPSTREAM).hostname in {"127.0.0.1", "localhost", "::1"}
+cliente_http = httpx.Client(base_url=UPSTREAM, timeout=2.0, trust_env=not local)
 
 
 def escopo_exigido(metodo: str, caminho: str) -> str | None:
@@ -119,8 +122,10 @@ async def encaminhar(caminho: str, request: Request):
     try:
         resp = await run_in_threadpool(cliente_http.request, request.method, caminho,
                                        content=await request.body(), headers=cabecalhos)
-    except httpx.HTTPError:
+    except httpx.TimeoutException:
         return negar(504, "UPSTREAM_INDISPONIVEL", "A API de Pedidos não respondeu no prazo.", cid)
+    except httpx.HTTPError:
+        return negar(502, "FALHA_COMUNICACAO_PEDIDOS", "Falha na comunicação com a API de Pedidos.", cid)
     registrar("encaminhado", cid, metodo=request.method, caminho=caminho,
               status=resp.status_code, latencia_ms=round((time.perf_counter() - inicio) * 1000, 1))
     repassar = {k: v for k, v in resp.headers.items() if k.lower() in ("content-type", "location", "idempotent-replayed", "x-correlation-id")}

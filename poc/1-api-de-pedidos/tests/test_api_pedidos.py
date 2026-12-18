@@ -1,14 +1,19 @@
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
+import secrets
+import time
+from unittest.mock import Mock
 import uuid
 
+import httpx2 as httpx
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 from jsonschema import ValidationError
 
 from pedidos.api.app import criar_app
 from pedidos.dominio.pedido import ItemPedido, Pedido, RegraDePedidoViolada
-from tests.contrato import validar
-from decimal import Decimal
+from tests.contrato import ESPEC, validar
 
 CORPO = {"cliente_id": "CLI-1001", "canal": "app",
          "itens": [{"sku": "LIQ-0001", "quantidade": 1, "preco_unitario": "349.90"},
@@ -123,9 +128,6 @@ def test_entrada_respeita_esquema(cliente):
 
 
 def test_gateway_exige_token_escopo_e_limita_por_conta(monkeypatch):
-    import secrets
-    import time
-    import jwt
     segredo = secrets.token_hex(32)
     monkeypatch.setenv("GATEWAY_JWT_SECRET", segredo)
     from gateway import app as gateway
@@ -157,45 +159,73 @@ def test_gateway_exige_token_escopo_e_limita_por_conta(monkeypatch):
         validar("Problema", r.json())
 
 
-class _UpstreamSemResposta:
-    """Cliente HTTP falso: simula a API de Pedidos estourando o prazo de 2 s do gateway."""
-
-    def __init__(self, httpx):
-        self.httpx, self.chamadas = httpx, 0
-
-    def request(self, metodo, caminho, **_):
-        self.chamadas += 1
-        raise self.httpx.ReadTimeout("prazo esgotado", request=self.httpx.Request(metodo, "http://pedidos" + caminho))
-
-
-@pytest.mark.parametrize("metodo, caminho", [("POST", "/v1/pedidos"), ("GET", "/v1/pedidos/PED-0000000001")])
-def test_gateway_responde_504_quando_api_nao_responde(monkeypatch, metodo, caminho):
-    import secrets
-    import time
-    import jwt
-    from tests.contrato import ESPEC
+@pytest.fixture
+def gateway_pedidos(monkeypatch):
     segredo = secrets.token_hex(32)
     monkeypatch.setenv("GATEWAY_JWT_SECRET", segredo)
     from gateway import app as gateway
 
-    upstream = _UpstreamSemResposta(gateway.httpx)
     monkeypatch.setattr(gateway, "SEGREDO", segredo)
-    monkeypatch.setattr(gateway, "cliente_http", upstream)
     monkeypatch.setattr(gateway, "limite", gateway.LimiteJanelaFixa(10, 60))
-    claims = {"aud": "api-pedidos", "sub": "CLI-1001", "scope": "pedidos:leitura pedidos:escrita",
+    upstream = Mock(spec=httpx.Client)
+    monkeypatch.setattr(gateway, "cliente_http", upstream)
+    claims = {"aud": "api-pedidos", "sub": CORPO["cliente_id"], "scope": "pedidos:leitura pedidos:escrita",
               "exp": int(time.time()) + 60}
-    cabecalhos = {"Authorization": f"Bearer {jwt.encode(claims, segredo, algorithm='HS256')}",
-                  "Idempotency-Key": "clique-timeout-1", "X-Correlation-ID": "consulta-pedido-01"}
+    headers = {"Authorization": f"Bearer {jwt.encode(claims, segredo, algorithm='HS256')}",
+               "X-Correlation-ID": "consulta-pedido-01"}
+    with TestClient(gateway.app, headers=headers) as gw:
+        yield gw, upstream
 
-    with TestClient(gateway.app) as gw:
-        r = gw.request(metodo, caminho, json=CORPO if metodo == "POST" else None, headers=cabecalhos)
 
-    assert upstream.chamadas == 1
-    assert r.status_code == 504
+@pytest.mark.parametrize("metodo", ["POST", "GET"])
+@pytest.mark.parametrize("falha, status, resposta", [
+    (httpx.ReadTimeout, 504, "TempoEsgotado"),
+    (httpx.ConnectError, 502, "FalhaComunicacao"),
+], ids=["prazo-504", "conexao-502"])
+def test_gateway_distingue_falhas_da_api(gateway_pedidos, metodo, falha, status, resposta):
+    gw, upstream = gateway_pedidos
+    upstream.request.side_effect = falha("falha simulada")
+    if metodo == "POST":
+        rota = "/v1/pedidos"
+        r = gw.post(rota, json=CORPO, headers={"Idempotency-Key": "clique-falha-01"})
+    else:
+        rota = "/v1/pedidos/{pedido_id}"
+        r = gw.get(rota.format(pedido_id="PED-0000000001"))
+
+    upstream.request.assert_called_once()
+    assert r.status_code == status
     assert r.headers["content-type"] == "application/problem+json"
     assert r.headers["X-Correlation-ID"] == "consulta-pedido-01"
     validar("Problema", r.json())
-    exemplo = ESPEC["components"]["responses"]["TempoEsgotado"]["content"]["application/problem+json"]["example"]
-    assert r.json() == exemplo
-    operacao = ESPEC["paths"]["/v1/pedidos" if metodo == "POST" else "/v1/pedidos/{pedido_id}"][metodo.lower()]
-    assert operacao["responses"]["504"] == {"$ref": "#/components/responses/TempoEsgotado"}
+    operacao = ESPEC["paths"][rota][metodo.lower()]
+    assert operacao["responses"][str(status)] == {"$ref": f"#/components/responses/{resposta}"}
+    contrato = ESPEC["components"]["responses"][resposta]
+    assert r.json() == contrato["content"]["application/problem+json"]["example"]
+
+
+def test_reenvio_apos_perda_da_resposta_recupera_o_pedido(gateway_pedidos):
+    """A API grava o pedido, mas a primeira resposta se perde antes de chegar ao gateway."""
+    gw, upstream = gateway_pedidos
+    api = criar_app()
+    chave = {"Idempotency-Key": str(uuid.uuid4())}
+    gravado = {}
+    with TestClient(api) as pedidos:
+        def perder_primeira_resposta(*args, **kwargs):
+            resposta = pedidos.request(*args, **kwargs)
+            assert resposta.status_code == 201
+            gravado.update(resposta.json())
+            upstream.request.side_effect = pedidos.request
+            raise httpx.ReadTimeout("resposta perdida após a gravação")
+
+        upstream.request.side_effect = perder_primeira_resposta
+        primeira = gw.post("/v1/pedidos", json=CORPO, headers=chave)
+        assert primeira.status_code == 504
+        upstream.request.assert_called_once()
+        assert api.state.repositorio.contar() == 1
+        repetida = gw.post("/v1/pedidos", json=CORPO, headers=chave)
+        assert repetida.status_code == 200
+        assert repetida.headers["Idempotent-Replayed"] == "true"
+        assert repetida.json() == gravado
+        validar("Pedido", repetida.json())
+        assert repetida.headers["Location"] == f"/v1/pedidos/{repetida.json()['id']}"
+        assert api.state.repositorio.contar() == 1
