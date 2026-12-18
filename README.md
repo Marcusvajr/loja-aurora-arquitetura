@@ -64,8 +64,8 @@ Em Linux ou macOS, use `python3 -m venv .venv` e substitua o caminho do executá
 
 | Evidência | Resultado da execução local | Limite |
 | --- | --- | --- |
-| [API e gateway](poc/1-api-de-pedidos/evidencia.md) | 17 testes. Dez chamadas concorrentes na API criaram um único pedido | Gateway em Python, JWT local e SQLite em memória |
+| [API e gateway](poc/1-api-de-pedidos/evidencia.md) | 20 testes. Dez chamadas concorrentes criaram um único pedido. A repetição após a perda da resposta recuperou o mesmo pedido | Gateway em Python, JWT local e SQLite em memória |
 | [Fechamento e ensaio integrado](poc/2-fechamento-de-pedido/evidencia.md) | 16 testes. No ensaio adicional, dois cliques e duas publicações resultaram em uma autorização, uma nota e um aviso | Adaptador local entre POCs, estoque e pagamentos simulados, SNS e SQS padrão no Moto |
 | [Miniaturas](poc/3-implantacao/evidencia.md) | 7 testes. Uma foto de 1.600 × 1.200 gerou WebP de 256 × 192. O arquivo corrompido foi para a DLQ | Handler chamado localmente com S3 e SQS no Moto |
 
-Os 40 testes verificam comportamento. As propostas de infraestrutura, prazos, capacidade, SLOs e custo dependem de validação em ambiente representativo. A POC 3 segue a opção B. Não houve implantação na AWS.
+Em 18/12/2026, os 43 testes passaram e o fluxo integrado foi concluído no Windows. As propostas de infraestrutura, prazos, capacidade, SLOs e custo dependem de validação em ambiente representativo. A POC 3 segue a opção B. Não houve implantação na AWS.

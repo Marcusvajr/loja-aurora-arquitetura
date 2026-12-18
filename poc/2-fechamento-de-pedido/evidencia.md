@@ -1,6 +1,18 @@
 # Evidência · POC 2 · Fechamento de pedido
 
-Execução local em 15/12/2026 (horário de Brasília), Windows e Python 3.13.17. Saídas capturadas com `python verificar.py` na raiz do projeto, no commit `34865f1`. Os identificadores, horários, tamanhos e tempos de execução podem variar.
+Execução em 18/12/2026 no Windows, com Python 3.13.17. Os trechos abaixo vêm de `python verificar.py` na raiz do [projeto na versão testada](https://github.com/Marcusvajr/loja-aurora-arquitetura/commit/c3a9a6caeb28f54acbf3937c5e0529fd681852e0). Os horários, identificadores e tempos de execução podem variar.
+
+Os 16 testes passaram. O fluxo integrado usa as POCs 1 e 2. Dois cliques e duas publicações do mesmo evento resultaram em uma autorização, uma nota fiscal e um aviso. O pagamento é simulado e o Moto substitui os serviços SNS e SQS.
+
+## O que a evidência mostra
+
+| Exigência do enunciado | Onde aparece |
+| --- | --- |
+| Pagamento recusado com estoque liberado | Cenário 2: saldo de LIQ-0001 volta de 2 para 4 |
+| Disjuntor aberto | Cenário 3: depois de 3 falhas o disjuntor abre e os pedidos seguintes não chamam o provedor (0 chamadas); depois de 1 s passa para meio aberto e fecha com sucesso |
+| Compensação em `requer_intervencao` | Cenário 4: a liberação do estoque falha 3 vezes e o pedido fica em `requer_intervencao` com alerta no log |
+| Mensagem repetida com uma só nota fiscal | Cenário 5: o evento é publicado duas vezes e o consumidor fiscal registra `duplicada_ignorada` na segunda |
+| Mensagem inválida na DLQ | Cenário 6: a mensagem falha na validação do contrato em 3 recebimentos e vai para `aurora-fiscal-pedido-confirmado-dlq` |
 
 ## Testes automatizados
 
@@ -26,7 +38,7 @@ tests/test_fechamento.py::test_formato_invalido_vai_para_dlq[evento_id] PASSED [
 tests/test_fechamento.py::test_formato_invalido_vai_para_dlq[ocorrido_em] PASSED [ 93%]
 tests/test_fechamento.py::test_nova_publicacao_do_mesmo_pedido_nao_duplica_nota PASSED [100%]
 
-============================= 16 passed in 17.05s =============================
+============================= 16 passed in 10.13s =============================
 ```
 
 ## Demonstração
@@ -38,15 +50,15 @@ $ python demo.py
 1. Caminho feliz: estoque reservado, pagamento autorizado, evento publicado, NF emitida
 ==============================================================================
 {"servico": "estoque", "evento": "reservado", "pedido_id": "PED-0000000001", "saldo": {"LIQ-0001": 4, "PAN-0420": 10, "FONE-0099": 1}}
-{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01", "evento_id": "f645ed70-b54a-48ac-b78a-6f50d83a6fda"}
+{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01", "evento_id": "00d8351c-ad49-4444-af18-f14b8fa2f54d"}
 --> pedido PED-0000000001: situacao=confirmado motivo=None
     passo reservar_estoque             ok
-    passo autorizar_pagamento          ok (AUT-09F2F4)
-    passo confirmar_pedido             ok (evento f645ed70-b54a-48ac-b78a-6f50d83a6fda no outbox)
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "f645ed70-b54a-48ac-b78a-6f50d83a6fda", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-feliz-01"}
-{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-98090368", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01"}
+    passo autorizar_pagamento          ok (AUT-687EAF)
+    passo confirmar_pedido             ok (evento 00d8351c-ad49-4444-af18-f14b8fa2f54d no outbox)
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "00d8351c-ad49-4444-af18-f14b8fa2f54d", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-feliz-01"}
+{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-00156762", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01"}
 {"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01"}
---> notas do pedido: [('NF-98090368', 'PED-0000000001', '349.90')]
+--> notas do pedido: [('NF-00156762', 'PED-0000000001', '349.90')]
 
 ==============================================================================
 2. Pagamento recusado: a compensação libera o estoque
@@ -84,10 +96,10 @@ $ python demo.py
 {"servico": "estoque", "evento": "reservado", "pedido_id": "PED-0000000006", "saldo": {"LIQ-0001": 3, "PAN-0420": 10, "FONE-0099": 1}}
 {"servico": "resiliencia", "evento": "disjuntor", "nome": "provedor-pagamento", "de": "aberto", "para": "meio_aberto", "falhas": 3}
 {"servico": "resiliencia", "evento": "disjuntor", "nome": "provedor-pagamento", "de": "meio_aberto", "para": "fechado", "falhas": 3}
-{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006", "evento_id": "00d652f1-cedd-43e6-9c47-7e5dd6fbdd17"}
+{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006", "evento_id": "42bcf211-1ad5-4fe3-8ada-8ad17f5c49b8"}
 --> pedido 4: ('confirmado', None)  disjuntor: fechado
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "00d652f1-cedd-43e6-9c47-7e5dd6fbdd17", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "corr-PED-0000000006"}
-{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-10250017", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "42bcf211-1ad5-4fe3-8ada-8ad17f5c49b8", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "corr-PED-0000000006"}
+{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-85134480", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006"}
 {"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006"}
 
 ==============================================================================
@@ -108,14 +120,14 @@ $ python demo.py
 5. Mensagem repetida: o relay cai depois de publicar e republica -> uma só NF
 ==============================================================================
 {"servico": "estoque", "evento": "reservado", "pedido_id": "PED-0000000008", "saldo": {"LIQ-0001": 2, "PAN-0420": 10, "FONE-0099": 0}}
-{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01", "evento_id": "fcce0f9e-29b5-4a9d-9b32-fa4941012afe"}
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "fcce0f9e-29b5-4a9d-9b32-fa4941012afe", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-repetida-01"}
-{"servico": "relay-outbox", "evento": "queda_simulada_antes_de_marcar", "evento_id": "fcce0f9e-29b5-4a9d-9b32-fa4941012afe"}
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "fcce0f9e-29b5-4a9d-9b32-fa4941012afe", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-repetida-01"}
-{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-15086232", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
-{"servico": "fiscal", "evento": "duplicada_ignorada", "evento_id": "fcce0f9e-29b5-4a9d-9b32-fa4941012afe", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
+{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01", "evento_id": "f17b6f6f-65a5-4230-b3ed-8ff70fbfea74"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "f17b6f6f-65a5-4230-b3ed-8ff70fbfea74", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-repetida-01"}
+{"servico": "relay-outbox", "evento": "queda_simulada_antes_de_marcar", "evento_id": "f17b6f6f-65a5-4230-b3ed-8ff70fbfea74"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "f17b6f6f-65a5-4230-b3ed-8ff70fbfea74", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-repetida-01"}
+{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-21889683", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
+{"servico": "fiscal", "evento": "duplicada_ignorada", "evento_id": "f17b6f6f-65a5-4230-b3ed-8ff70fbfea74", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
 {"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
-{"servico": "notificacoes", "evento": "duplicada_ignorada", "evento_id": "fcce0f9e-29b5-4a9d-9b32-fa4941012afe", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
+{"servico": "notificacoes", "evento": "duplicada_ignorada", "evento_id": "f17b6f6f-65a5-4230-b3ed-8ff70fbfea74", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
 --> notas emitidas para PED-0000000008: 1
 
 ==============================================================================
@@ -131,34 +143,24 @@ $ python demo.py
 
 ## Fluxo integrado com a POC 1
 
-Execute na raiz com as dependências de ambas as POCs. Um adaptador local repassa o pedido criado à SAGA, com endereço de teste. Os dois bancos em memória continuam independentes. O teste cobre o percurso até a nota e não sincroniza a consulta posterior da API.
+Execute este comando na raiz do repositório.
 
 ```text
 $ python fluxo_integrado.py
-{"servico": "api-pedidos", "evento": "pedido_criado", "correlation_id": "aurora-integracao", "pedido_id": "PED-68E8362E97", "valor_total": "349.90"}
+{"servico": "api-pedidos", "evento": "pedido_criado", "correlation_id": "aurora-integracao", "pedido_id": "PED-20EFFBDA0E", "valor_total": "349.90"}
 {"servico": "api-pedidos", "evento": "http", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 201}
-{"servico": "gateway", "evento": "encaminhado", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 201, "latencia_ms": 6.4}
-{"servico": "api-pedidos", "evento": "pedido_repetido", "correlation_id": "aurora-integracao", "pedido_id": "PED-68E8362E97"}
+{"servico": "gateway", "evento": "encaminhado", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 201, "latencia_ms": 5.1}
+{"servico": "api-pedidos", "evento": "pedido_repetido", "correlation_id": "aurora-integracao", "pedido_id": "PED-20EFFBDA0E"}
 {"servico": "api-pedidos", "evento": "http", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 200}
-{"servico": "gateway", "evento": "encaminhado", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 200, "latencia_ms": 3.8}
-{"servico": "estoque", "evento": "reservado", "pedido_id": "PED-68E8362E97", "saldo": {"LIQ-0001": 4, "PAN-0420": 10, "FONE-0099": 1}}
-{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-68E8362E97", "correlation_id": "aurora-integracao", "evento_id": "281734e8-2585-43fd-a03c-df483034566a"}
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "281734e8-2585-43fd-a03c-df483034566a", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "aurora-integracao"}
-{"servico": "relay-outbox", "evento": "queda_simulada_antes_de_marcar", "evento_id": "281734e8-2585-43fd-a03c-df483034566a"}
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "281734e8-2585-43fd-a03c-df483034566a", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "aurora-integracao"}
-{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-90874406", "pedido_id": "PED-68E8362E97", "correlation_id": "aurora-integracao"}
-{"servico": "fiscal", "evento": "duplicada_ignorada", "evento_id": "281734e8-2585-43fd-a03c-df483034566a", "pedido_id": "PED-68E8362E97", "correlation_id": "aurora-integracao"}
-{"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-68E8362E97", "correlation_id": "aurora-integracao"}
-{"servico": "notificacoes", "evento": "duplicada_ignorada", "evento_id": "281734e8-2585-43fd-a03c-df483034566a", "pedido_id": "PED-68E8362E97", "correlation_id": "aurora-integracao"}
-PED-68E8362E97 | 2 cliques | 1 autorização | 2 publicações | 1 nota de R$ 349.90 | 1 aviso
+{"servico": "gateway", "evento": "encaminhado", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 200, "latencia_ms": 3.0}
+{"servico": "estoque", "evento": "reservado", "pedido_id": "PED-20EFFBDA0E", "saldo": {"LIQ-0001": 4, "PAN-0420": 10, "FONE-0099": 1}}
+{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-20EFFBDA0E", "correlation_id": "aurora-integracao", "evento_id": "b28bd491-f406-4209-b368-bd4f8cf03306"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "b28bd491-f406-4209-b368-bd4f8cf03306", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "aurora-integracao"}
+{"servico": "relay-outbox", "evento": "queda_simulada_antes_de_marcar", "evento_id": "b28bd491-f406-4209-b368-bd4f8cf03306"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "b28bd491-f406-4209-b368-bd4f8cf03306", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "aurora-integracao"}
+{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-30886494", "pedido_id": "PED-20EFFBDA0E", "correlation_id": "aurora-integracao"}
+{"servico": "fiscal", "evento": "duplicada_ignorada", "evento_id": "b28bd491-f406-4209-b368-bd4f8cf03306", "pedido_id": "PED-20EFFBDA0E", "correlation_id": "aurora-integracao"}
+{"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-20EFFBDA0E", "correlation_id": "aurora-integracao"}
+{"servico": "notificacoes", "evento": "duplicada_ignorada", "evento_id": "b28bd491-f406-4209-b368-bd4f8cf03306", "pedido_id": "PED-20EFFBDA0E", "correlation_id": "aurora-integracao"}
+PED-20EFFBDA0E | 2 cliques | 1 autorização | 2 publicações | 1 nota de R$ 349.90 | 1 aviso
 ```
-
-## O que a evidência mostra
-
-| Exigência do enunciado | Onde aparece |
-| --- | --- |
-| Pagamento recusado com estoque liberado | Cenário 2: saldo de LIQ-0001 volta de 2 para 4 |
-| Disjuntor aberto | Cenário 3: depois de 3 falhas o disjuntor abre e os pedidos seguintes não chamam o provedor (0 chamadas); depois de 1 s passa para meio aberto e fecha com sucesso |
-| Compensação em `requer_intervencao` | Cenário 4: a liberação do estoque falha 3 vezes e o pedido fica em `requer_intervencao` com alerta no log |
-| Mensagem repetida com uma só nota fiscal | Cenário 5: o evento é publicado duas vezes e o consumidor fiscal registra `duplicada_ignorada` na segunda |
-| Mensagem inválida na DLQ | Cenário 6: a mensagem falha na validação do contrato em 3 recebimentos e vai para `aurora-fiscal-pedido-confirmado-dlq` |
