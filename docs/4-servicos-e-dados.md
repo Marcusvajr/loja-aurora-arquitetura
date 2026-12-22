@@ -84,14 +84,14 @@ flowchart TB
 | Tabela de frete de contingência | Pós-venda (Entrega) | PostgreSQL | Vitrine mantém uma cópia, atualizada por API uma vez por dia |
 | Pedido, itens, situação, passos da SAGA, outbox | Pedidos | PostgreSQL | Pós-venda recebe por evento; atendimento consulta por API |
 | Chaves de idempotência | Pedidos | PostgreSQL, guardadas por 24 h | Ninguém |
-| Saldo e reservas por SKU | Estoque | PostgreSQL | Vitrine mantém uma cópia de leitura atualizada por evento (CQRS) |
+| Saldo e reservas por SKU, outbox | Estoque | PostgreSQL | Vitrine mantém uma cópia de leitura atualizada por evento (CQRS) |
 | Referência da transação e resultado da autorização | Pagamentos | PostgreSQL | Pedidos recebe o código na resposta |
-| Notas fiscais, entregas, notificações enviadas, *inbox* | Pós-venda | PostgreSQL | Atendimento consulta por API |
+| Notas fiscais, entregas, notificações enviadas, *inbox*, outbox | Pós-venda | PostgreSQL | Atendimento consulta por API |
 | Dados pessoais (nome, CPF, e-mail, endereço) | Clientes em Pedidos após a migração | PostgreSQL com criptografia em repouso | Fiscal e Notificações consultam por API com escopo próprio; os eventos não carregam esses dados (LGPD) |
 
 **Regra:** nenhum serviço lê o banco de outro. Cada serviço tem usuário de banco próprio, com acesso só ao seu esquema. A persistência poliglota fica restrita a onde a forma de acesso pede: OpenSearch para busca textual e Redis para carrinho e cache. Os demais dados usam PostgreSQL para reduzir a variedade de bancos que os três times precisam administrar.
 
-**Última unidade.** Em produção, Estoque executa `UPDATE saldos SET disponivel = disponivel - :q WHERE sku = :sku AND disponivel >= :q` para cada item, em ordem de SKU, na mesma transação que registra a reserva única por pedido. Se qualquer atualização afetar zero linhas, desfaz a transação inteira. O teste local usa uma trava em memória e não mede contenção no PostgreSQL.
+**Última unidade.** Em produção, Estoque executa `UPDATE saldos SET disponivel = disponivel - :q WHERE sku = :sku AND disponivel >= :q` para cada item, em ordem de SKU, na mesma transação que registra a reserva única por pedido e o evento de saldo no outbox. Se qualquer atualização afetar zero linhas, desfaz a transação inteira. O teste local usa uma trava em memória e não mede contenção no PostgreSQL.
 
 ## 4.4 SAGA do fechamento de pedido
 

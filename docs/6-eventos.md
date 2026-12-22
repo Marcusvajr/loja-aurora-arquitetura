@@ -95,9 +95,11 @@ A estratégia de entrega é **pelo menos uma vez**. A mesma mensagem pode reapar
 
 | Peça | Onde | Problema que resolve | Como |
 | --- | --- | --- | --- |
-| *Outbox* | Serviço de Pedidos | O pedido é confirmado, mas o evento não é publicado (ou o contrário) | A mudança da situação e o evento são gravados na **mesma transação** no banco de Pedidos. Um *relay* lê o *outbox* e publica. Se o *relay* cair depois de publicar e antes de marcar, publica de novo |
+| *Outbox* | Todo serviço que publica: Pedidos, Estoque e Pós-venda | O dado muda, mas o evento não é publicado (ou o contrário) | A mudança e o evento são gravados na **mesma transação** no banco do serviço. Um *relay* lê o *outbox* e publica. Se o *relay* cair depois de publicar e antes de marcar, publica de novo |
 | *Inbox* | Cada consumidor | O mesmo evento chega duas vezes (republicação do *relay* ou reentrega da fila) | O consumidor grava o `evento_id` com chave única e a alteração local na mesma transação. Ignora uma cópia já processada |
 | Idempotência nas chamadas externas | Pós-venda | O emissor de NF-e recebe o mesmo pedido de emissão duas vezes | A proposta exige uma referência por operação e pedido. Se a resposta se perder, consultar o resultado no emissor antes de reenviar |
+
+Em Estoque, a reserva e o `EstoqueAlterado` com a nova versão do saldo entram na mesma transação. Sem isso, uma queda entre a reserva e a publicação deixaria a Vitrine com saldo antigo até a próxima alteração do SKU. No Pós-venda, Fiscal e Entrega gravam a nota ou o despacho com o evento correspondente. A POC 2 executa o *outbox* somente em Pedidos.
 
 A transação da *inbox* cobre o banco local. Uma API externa exige suporte a idempotência ou conciliação. A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) mostra o *relay* caindo depois de publicar, o evento chegando duas vezes e o consumidor fiscal emitindo uma só nota.
 

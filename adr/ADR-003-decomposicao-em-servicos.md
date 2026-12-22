@@ -43,7 +43,7 @@ A coreografia deixaria cada serviço reagir ao passo anterior. Para o atendiment
 
 - **Positivas:** o catálogo escala sozinho (C1); a reserva de estoque continua sendo uma transação local (C2); o Pós-venda pode ficar fora do ar sem parar a venda (C6); cada time tem serviços próprios.
 - **Negativas:** surgem falhas parciais, chamadas remotas e consistência eventual entre Estoque e Vitrine. Um pedido pode ficar em `requer_intervencao`, que exige uma fila de atendimento. Consultas que cruzam serviços passam a exigir API ou cópia por evento.
-- **Trabalho adicional:** chassi com prazo, disjuntor e correlação; outbox no serviço de Pedidos; inbox nos consumidores; uma tela de atendimento para pedidos em `requer_intervencao`.
+- **Trabalho adicional:** chassi com prazo, disjuntor e correlação; outbox em Pedidos, Estoque e Pós-venda; inbox nos consumidores; uma tela de atendimento para pedidos em `requer_intervencao`.
 - **Risco aceito:** o frete de contingência pode diferir do valor cobrado pela transportadora. A Vitrine pode exibir saldo defasado. A meta proposta é limitar o atraso a 5 s. Somente Estoque confirma a reserva.
 
 ## Evidências
