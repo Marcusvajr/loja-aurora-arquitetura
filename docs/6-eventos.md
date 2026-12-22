@@ -58,6 +58,8 @@ O contrato está em [`pedido-confirmado.yaml`](pedido-confirmado.yaml), no forma
 
 **Evolução:** dentro da versão 1, só campos opcionais novos, e os consumidores ignoram o que não conhecem. Uma mudança incompatível cria `PedidoConfirmado.v2`, publicada em paralelo com a v1 até todos os consumidores migrarem. É a mesma regra da API (Parte 3), aplicada ao evento.
 
+Para acompanhar a [proposta de frete da API](3-apis-e-integracoes.md), `dados.valor_total` continua representando os itens. Os campos opcionais `dados.valor_frete` e `dados.valor_a_pagar` levariam os valores confirmados em Pedidos. Fiscal e Notificações precisam entender esses campos antes de ativar a cobrança de frete. Assim, usam o mesmo total autorizado, sem recalcular a tarifa quando a mensagem chegar. O contrato atual e a POC 2 ainda não incluem esses campos.
+
 ## 6.4 Topologia: *broker*, fila, tópico ou *log*
 
 **Broker ou mediator.** No fechamento, a coordenação é feita por um orquestrador, que cumpre o papel de *mediator* (Parte 4). Depois da confirmação, a topologia é de ***broker***: Pedidos publica e não sabe quem consome. Um consumidor novo, como um futuro serviço de fidelidade, só assina o tópico, sem mudar Pedidos.

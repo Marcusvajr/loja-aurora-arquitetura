@@ -114,13 +114,19 @@ flowchart TB
 | Prazo por chamada | 3 s para autorizar | 1,5 s para cotar |
 | Nova tentativa | Até 3 tentativas no total com espera exponencial, sempre com o `pedido_id` como chave de idempotência do provedor | Até 2 tentativas no total |
 | Disjuntor | Abre com 50% de falhas em 20 chamadas ou 5 falhas seguidas; meio aberto depois de 30 s | Igual |
-| Quando o externo está fora | Uma recusa definitiva ou falha conhecida antes da autorização libera o estoque. Um timeout sem confirmação exige conciliação pelo `pedido_id` antes de liberar a reserva | **A compra continua:** a cotação usa a tabela de contingência e a coleta fica numa fila até a transportadora voltar (cenário C6, incidente I4) |
+| Quando o externo está fora | Uma recusa definitiva ou falha conhecida antes da autorização libera o estoque. Um timeout sem confirmação exige conciliação pelo `pedido_id` antes de liberar a reserva | Para compras elegíveis, a cotação usa a tabela de contingência vigente. A coleta aguarda na fila até a transportadora voltar (cenário C6, incidente I4) |
 | Dados sensíveis | O backend nunca recebe o número do cartão: o site e o app tokenizam direto no provedor, e o token de uso único é transitório. Ficam apenas a referência da transação e o resultado | Endereço de entrega trafega só para a transportadora contratada |
 | Retorno assíncrono | *Webhook* de captura com assinatura HMAC verificada e idempotência pelo identificador do evento do provedor | *Webhook* de rastreio com a mesma proteção |
 
-A diferença entre as duas linhas de "quando o externo está fora" é proposital. Sem pagamento autorizado não há venda, então o pedido não pode seguir. Sem cotação da transportadora, a loja aceita o risco de cobrar um frete de tabela um pouco diferente do real para não parar a venda, que foi exatamente o que aconteceu nos 40 minutos do incidente I4.
+**Cotação no carrinho.** Antes do `POST /v1/pedidos`, a Vitrine pede o frete a Entrega. A Vitrine associa a cotação à conta, aos itens, às quantidades e ao destino. Guarda o identificador, o valor, a origem e o prazo de validade. Se o cliente mudar o carrinho ou o endereço, precisa confirmar uma nova cotação.
 
-**Quem pede o frete durante a compra.** A cotação acontece no carrinho, antes do `POST /v1/pedidos`. A Vitrine chama Entrega e guarda no carrinho o valor, a origem (transportadora ou contingência) e a validade. Entrega é dona da tabela de contingência, e a Vitrine copia essa tabela por API uma vez por dia. Assim, a queda da transportadora ou do Pós-venda muda a origem do preço, mas não impede a compra. O valor do frete ainda não aparece no `openapi.yaml`, cujo `valor_total` soma apenas os itens. Incluí-lo é uma mudança aditiva em `/v1`, e nenhuma POC executa essa cotação.
+**Quando usar a tabela.** Entrega mantém a tabela de contingência com versão, vigência e faixas de CEP, peso e dimensões. Se a transportadora falhar, Entrega consulta essa tabela. Se o Pós-venda não responder, a Vitrine consulta sua cópia. A proposta é atualizar a cópia por API uma vez por dia, hipótese a validar em homologação. Uma falha de sincronização preserva a última versão válida, sem prorrogar sua vigência.
+
+A compra é elegível para a contingência quando a tabela está vigente e cobre o destino e o pacote. A cotação gerada pela tabela vence, no máximo, junto com ela. A loja assume uma eventual diferença de custo em relação à transportadora. Sem cotação válida e com a tabela ausente, vencida ou sem cobertura, o carrinho informa que o frete está indisponível e mantém os itens. O fechamento fica bloqueado antes da reserva e da cobrança. A falha não gera frete grátis.
+
+**Evolução proposta para `/v1`.** Hoje o [contrato](openapi.yaml) e a POC 1 usam `valor_total` para a soma dos itens. Esse significado permanece. Para pedidos com entrega, a proposta é aceitar `cotacao_id` como campo opcional no POST e acrescentar à resposta os campos opcionais `valor_frete` e `valor_a_pagar`. Pedidos consulta a cotação na Vitrine e calcula o total no servidor. Com R$ 349,90 em itens e R$ 20,00 de frete, o cliente confirma R$ 369,90 antes da autorização.
+
+A API deve aceitar `cotacao_id` antes da atualização dos canais. Um aplicativo antigo continua com o contrato atual. O BFF só associa uma cotação se a tela permitir confirmar o total com frete. Se o canal não puder exibir esse total, a cobrança de frete fica desabilitada para ele e a compra que depender dela não avança. As POCs não executam a cotação nem implementam esses campos.
 
 ## 3.7 Plataforma de APIs
 

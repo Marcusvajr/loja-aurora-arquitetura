@@ -12,7 +12,7 @@ O ADR-001 começou com um monólito modular e definiu gatilhos para revisar. A P
 
 - **C1 · Pico:** escalar o catálogo sem escalar o resto e sem disputar o banco das reservas.
 - **C2 · Estoque:** reserva com consistência forte.
-- **C6 · Falha externa:** a venda continua quando a transportadora ou o emissor de NF-e estão fora.
+- **C6 · Falha externa:** a venda continua para compras elegíveis durante a queda da transportadora. A emissão da NF-e pode aguardar a recuperação do emissor.
 - **C4 · Modificabilidade:** cada time implanta o que é seu sem esperar os outros.
 - **Operação:** sem time de infraestrutura, cada serviço a mais custa esteira, banco, alarme e plantão.
 
@@ -35,13 +35,13 @@ O caso da **Netflix** é o argumento principal. Em agosto de 2008, uma corrupç�
 
 O exemplo da Netflix ajuda a justificar o isolamento dos dados, mas não determina quantos serviços a Aurora deve operar. Os três times assumem cinco unidades. Vitrine absorve as leituras, Estoque decide se há saldo, Pagamentos isola o provedor, Pedidos coordena a compra e Pós-venda reúne Entrega, Fiscal e Notificações.
 
-A cotação de frete é a única chamada síncrona da compra ao Pós-venda. A Vitrine a faz no carrinho, antes do fechamento. Se o Pós-venda não responder, ela usa a cópia da tabela de contingência ([Parte 3](../docs/3-apis-e-integracoes.md)). Sem essa cópia, a queda do Pós-venda repetiria o incidente I4.
+A cotação de frete é a única chamada síncrona da compra ao Pós-venda. A Vitrine a faz no carrinho, antes do fechamento. Se o Pós-venda não responder, ela usa a cópia da tabela de contingência ([Parte 3](../docs/3-apis-e-integracoes.md)). A cópia só atende destinos e pacotes cobertos durante a vigência da tabela. Se não houver cotação válida, a compra para no carrinho, antes de reservar estoque ou autorizar o pagamento.
 
 A coreografia deixaria cada serviço reagir ao passo anterior. Para o atendimento, isso exigiria reconstruir o fechamento em vários consumidores (I6). Com a orquestração, Pedidos registra cada passo. Uma recusa libera o estoque. Se o resultado continuar incerto, a reserva permanece até a conciliação. Se a gravação falhar após a autorização, a SAGA tenta estornar antes de liberar o saldo.
 
 ## Consequências
 
-- **Positivas:** o catálogo escala sozinho (C1); a reserva de estoque continua sendo uma transação local (C2); o Pós-venda pode ficar fora do ar sem parar a venda (C6); cada time tem serviços próprios.
+- **Positivas:** o catálogo escala sozinho (C1); a reserva de estoque continua sendo uma transação local (C2); as compras elegíveis continuam durante a queda do Pós-venda (C6); cada time tem serviços próprios.
 - **Negativas:** surgem falhas parciais, chamadas remotas e consistência eventual entre Estoque e Vitrine. Um pedido pode ficar em `requer_intervencao`, que exige uma fila de atendimento. Consultas que cruzam serviços passam a exigir API ou cópia por evento.
 - **Trabalho adicional:** chassi com prazo, disjuntor e correlação; outbox em Pedidos, Estoque e Pós-venda; inbox nos consumidores; uma tela de atendimento para pedidos em `requer_intervencao`.
 - **Risco aceito:** o frete de contingência pode diferir do valor cobrado pela transportadora. A Vitrine pode exibir saldo defasado. A meta proposta é limitar o atraso a 5 s. Somente Estoque confirma a reserva.

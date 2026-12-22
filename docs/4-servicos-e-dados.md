@@ -32,7 +32,7 @@ A arquitetura de destino reúne os nove contextos em **cinco serviços de negóc
 | Pedidos | Pedidos e orquestrador da SAGA | Pedidos | Coração da venda; implanta sem depender dos outros times |
 | Estoque | Estoque | Operações | Dono da consistência forte da reserva (C2) |
 | Pagamentos | Pagamentos (adaptadores do provedor) | Pedidos | Isola a integração com dados financeiros e o disjuntor do provedor |
-| Pós-venda | Entrega, Fiscal, Notificações | Operações | Reage a eventos e cota o frete; se parar, a Vitrine cota pela cópia da tabela de contingência (C6) |
+| Pós-venda | Entrega, Fiscal, Notificações | Operações | Reage a eventos e cota o frete; se parar, a Vitrine usa a cópia vigente para compras elegíveis (C6) |
 
 O cadastro de Clientes fica no legado até a última fase. Depois, passa a ser um módulo de apoio em Pedidos, com tabelas e acesso próprios. Os cinco serviços representam a divisão de negócio. Gateway, BFFs e funções de apoio também têm implantação própria.
 
@@ -41,7 +41,7 @@ O cadastro de Clientes fica no legado até a última fase. Depois, passa a ser u
 ```mermaid
 flowchart TB
     accTitle: Cinco serviços de negócio e seus dados
-    accDescr: Os canais chegam aos serviços pelo gateway e pelos BFFs. Vitrine pede a cotação de frete ao Pós-venda. Pedidos confere preços, reserva no Estoque e solicita autorização a Pagamentos. Cada serviço controla seus dados.
+    accDescr: Os canais chegam aos serviços pelo gateway e pelos BFFs. Vitrine pede a cotação de frete ao Pós-venda. Pedidos confere preços e frete, reserva no Estoque e solicita autorização a Pagamentos. Cada serviço controla seus dados.
     canais["Canais de venda, atendimento e coletores"] --> gw["Gateway Kong"]
     gw -->|"site, atendimento e aplicativo"| bff["BFF Web e BFF Móvel"]
     gw -->|"marketplace"| ped
@@ -49,7 +49,7 @@ flowchart TB
     gw -->|"movimentos do CD"| est
     bff --> vit["Vitrine"]
     bff --> ped["Pedidos · SAGA"]
-    ped -->|"conferir preço"| vit
+    ped -->|"preço e frete"| vit
     ped -->|"reservar ou liberar"| est["Estoque"]
     ped -->|"autorizar ou estornar"| pag["Pagamentos"]
     vit -->|"cotar frete"| pos["Pós-venda"]
@@ -64,7 +64,7 @@ flowchart TB
 
 *Figura 1 — Contêineres do backend da Loja Aurora. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** o gateway encaminha os canais pelas rotas da [Parte 5](5-governanca.md). Cada serviço acessa apenas seus próprios dados. As setas mostram chamadas diretas, e as linhas sem ponta ligam cada serviço ao seu banco. Os dois BFFs aparecem juntos porque chamam os mesmos serviços. Pedidos confere o preço na Vitrine, solicita reserva em Estoque e delega a autorização a Pagamentos. A Vitrine pede a cotação de frete ao Pós-venda.
+**Leitura textual da figura:** o gateway encaminha os canais pelas rotas da [Parte 5](5-governanca.md). Cada serviço acessa apenas seus próprios dados. As setas mostram chamadas diretas, e as linhas sem ponta ligam cada serviço ao seu banco. Os dois BFFs aparecem juntos porque chamam os mesmos serviços. Pedidos confere preço e frete na Vitrine, solicita reserva em Estoque e delega a autorização a Pagamentos. A Vitrine pede a cotação de frete ao Pós-venda.
 
 ```mermaid
 flowchart LR
@@ -87,9 +87,9 @@ flowchart LR
 | Dado | Dono | Banco | Quem mais usa e como |
 | --- | --- | --- | --- |
 | Produto, preço de vitrine, fotos | Vitrine | PostgreSQL (fonte) + OpenSearch (busca) | Pedidos recebe o preço no corpo do pedido e confere com a Vitrine por API |
-| Carrinho e cotação de frete escolhida | Vitrine | Redis com expiração de 7 dias | Pedidos confere preço e frete com a Vitrine por API |
+| Carrinho e cotação de frete escolhida | Vitrine | Redis por 7 dias para o carrinho. A cotação tem validade própria | Pedidos confere preço e frete com a Vitrine por API |
 | Tabela de frete de contingência | Pós-venda (Entrega) | PostgreSQL | Vitrine mantém uma cópia, atualizada por API uma vez por dia |
-| Pedido, itens, situação, passos da SAGA, outbox | Pedidos | PostgreSQL | Pós-venda recebe por evento; atendimento consulta por API |
+| Pedido, itens, frete confirmado, valor a pagar, situação, passos da SAGA, outbox | Pedidos | PostgreSQL | Pós-venda recebe por evento; atendimento consulta por API |
 | Chaves de idempotência | Pedidos | PostgreSQL, guardadas por 24 h | Ninguém |
 | Saldo e reservas por SKU, outbox | Estoque | PostgreSQL | Vitrine mantém uma cópia de leitura atualizada por evento (CQRS) |
 | Referência da transação e resultado da autorização | Pagamentos | PostgreSQL | Pedidos recebe o código na resposta |
@@ -110,7 +110,9 @@ Reservar estoque, autorizar o pagamento e confirmar o pedido acontecem em servi�
 | 2. Autorizar pagamento | Pagamentos | Estornar a autorização (se o passo 3 falhar) |
 | 3. Confirmar pedido e gravar `PedidoConfirmado` no outbox | Pedidos | Não tem: é o passo final |
 
-**Conferência antes do passo 1.** Pedidos confere preço e frete com a Vitrine antes de reservar. É uma leitura, sem compensação. Se houver divergência, ou se a Vitrine não responder após as tentativas, o pedido termina em `cancelado`, sem reserva nem cobrança, e o cliente recebe o motivo para refazer a compra. A POC 2 começa na reserva e não executa essa conferência.
+**Conferência antes do passo 1.** Pedidos consulta a Vitrine para conferir o preço dos itens e a [cotação escolhida no carrinho](3-apis-e-integracoes.md). A conferência usa os dados já registrados, sem nova chamada à transportadora. Pedidos verifica se a cotação está válida para a conta, os itens, as quantidades e o destino. Com os valores confirmados, registra o frete e o total a pagar. O passo 2 autoriza exatamente esse total.
+
+Se a cotação vencer, os valores divergirem ou a Vitrine não responder após as tentativas, o pedido termina em `cancelado`, sem reserva nem cobrança. O cliente volta ao carrinho para confirmar uma nova compra. A repetição da solicitação original com a mesma chave recupera o resultado anterior. A POC 2 começa na reserva e não executa essa conferência.
 
 **Orquestração ou coreografia:** a SAGA é **orquestrada** pelo serviço de Pedidos. Com só três passos e uma ordem fixa, a coreografia espalharia a lógica entre os serviços e dificultaria responder "onde este pedido parou?", que foi o incidente I6. O orquestrador grava cada passo, e o atendimento consulta esse histórico.
 
@@ -120,7 +122,7 @@ stateDiagram-v2
     accDescr: A confirmação depende da conferência de preço, da reserva, da autorização e da gravação local. Falhas levam a cancelamento, estorno ou intervenção.
     [*] --> recebido
     recebido --> estoque_reservado: reserva ok
-    recebido --> cancelado: preço divergente ou sem estoque
+    recebido --> cancelado: falha na conferência ou sem estoque
     recebido --> requer_intervencao: reserva sem confirmação
     estoque_reservado --> autorizado: pagamento autorizado
     estoque_reservado --> requer_intervencao: pagamento sem confirmação
@@ -140,7 +142,7 @@ stateDiagram-v2
 
 *Figura 3 — Estados do pedido na SAGA de fechamento. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** o pedido começa em `recebido`. Se o preço não conferir ou faltar saldo, o fluxo termina antes do pagamento. Se a reserva ficar sem resposta, o atendimento precisa verificar o estoque. Com a reserva confirmada, a SAGA solicita a autorização e só confirma a venda quando consegue gravar o pedido e o evento juntos. Uma recusa exige liberar o estoque. Se a gravação falhar após a autorização, o estorno deve ocorrer antes dessa liberação. Uma reserva ou autorização incerta, um estorno pendente ou uma falha ao devolver o saldo levam a `requer_intervencao`. As saídas desse estado representam a conciliação proposta para a operação. A POC 2 registra a pendência e encerra a execução nesse ponto.
+**Leitura textual da figura:** o pedido começa em `recebido`. Se a conferência de preço e frete falhar ou faltar saldo, o fluxo termina antes do pagamento. Se a reserva ficar sem resposta, o atendimento precisa verificar o estoque. Com a reserva confirmada, a SAGA solicita a autorização e só confirma a venda quando consegue gravar o pedido e o evento juntos. Uma recusa exige liberar o estoque. Se a gravação falhar após a autorização, o estorno deve ocorrer antes dessa liberação. Uma reserva ou autorização incerta, um estorno pendente ou uma falha ao devolver o saldo levam a `requer_intervencao`. As saídas desse estado representam a conciliação proposta para a operação. A POC 2 registra a pendência e encerra a execução nesse ponto.
 
 ### Como interpretar as pendências no atendimento
 
@@ -171,11 +173,17 @@ Toda chamada síncrona tem prazo. Sem prazo, uma dependência lenta prende as co
 | Pedidos → Estoque (reservar) | 500 ms | 3 tentativas com intervalos de 50 e 100 ms | Sim | Sem saldo, cancelar. Sem resposta, conciliar a reserva |
 | Pedidos → Pagamentos (autorizar) | 3 s (na POC, 0,5 s) | 3 tentativas com o mesmo `pedido_id` | Sim, abre com 5 falhas seguidas ou 50% em 20 chamadas | Recusa libera o estoque. Resultado incerto mantém a reserva |
 | Pedidos → Estoque (liberar) | 500 ms | 3 vezes | Não | Pedido em `requer_intervencao` |
-| Vitrine → Pós-venda (cotar frete) | 3,5 s | Não repete, porque o Pós-venda já repete | Sim | Cópia da tabela de contingência na Vitrine (C6) |
-| Pós-venda → Transportadora (cotar) | 1,5 s | 2 tentativas no total | Sim | Tabela de frete de contingência (C6) |
+| Vitrine → Pós-venda (cotar frete) | 3,5 s | Não repete, porque o Pós-venda já repete | Sim | Usar a cópia vigente se houver cobertura. Caso contrário, bloquear a compra sem cotação válida (C6) |
+| Pós-venda → Transportadora (cotar) | 1,5 s | 2 tentativas no total | Sim | Usar a tabela vigente para compras elegíveis (C6) |
 | Pós-venda → Emissor de NF-e | 5 s | Pela fila: até 3 recebimentos | Sim | Mensagem na DLQ e alarme |
 
-**Como testar a contingência da transportadora.** Na homologação, simular 40 minutos de indisponibilidade e comparar o número de pedidos elegíveis com os aceitos. Conferir a cotação pela tabela de contingência, repetir o ensaio com o Pós-venda parado e, na recuperação, verificar se cada coleta pendente foi solicitada uma única vez. A indisponibilidade do provedor de pagamento na POC 2 é outro cenário.
+**Como testar a contingência em homologação.** O prazo de 3,5 s da Vitrine é uma hipótese para acomodar duas tentativas de 1,5 s e a comunicação entre os serviços. A cotação ocorre no carrinho, fora do prazo do POST de criação do pedido.
+
+1. Simular 40 minutos com a transportadora fora do ar. Conferir a tarifa aplicada e comparar os pedidos elegíveis com os aceitos. Repetir com o Pós-venda parado. Na recuperação, verificar se cada coleta pendente foi solicitada uma única vez.
+2. Sem resposta do Pós-venda e sem cotação anterior válida, testar a cópia ausente, vencida e sem cobertura. Verificar que os itens continuam no carrinho e que não houve reserva nem autorização de pagamento.
+3. Deixar a cotação vencer entre o carrinho e o POST. Conferir o cancelamento antes da reserva. Em uma nova compra com cotação válida, repetir o POST com a mesma chave e verificar uma única autorização pela soma dos itens e do frete.
+
+Esses ensaios são propostos. A POC 2 simula a indisponibilidade do provedor de pagamento, que é outro cenário.
 
 **Orçamento de nova tentativa:** as tentativas só acontecem para erros transitórios (prazo esgotado, `503`). Um pagamento recusado não é repetido.
 
