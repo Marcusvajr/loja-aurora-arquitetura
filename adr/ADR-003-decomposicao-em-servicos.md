@@ -35,6 +35,8 @@ O caso da **Netflix** é o argumento principal. Em agosto de 2008, uma corrupç�
 
 O exemplo da Netflix ajuda a justificar o isolamento dos dados, mas não determina quantos serviços a Aurora deve operar. Os três times assumem cinco unidades. Vitrine absorve as leituras, Estoque decide se há saldo, Pagamentos isola o provedor, Pedidos coordena a compra e Pós-venda reúne Entrega, Fiscal e Notificações.
 
+A cotação de frete é a única chamada síncrona da compra ao Pós-venda. A Vitrine a faz no carrinho, antes do fechamento. Se o Pós-venda não responder, ela usa a cópia da tabela de contingência ([Parte 3](../docs/3-apis-e-integracoes.md)). Sem essa cópia, a queda do Pós-venda repetiria o incidente I4.
+
 A coreografia deixaria cada serviço reagir ao passo anterior. Para o atendimento, isso exigiria reconstruir o fechamento em vários consumidores (I6). Com a orquestração, Pedidos registra cada passo. Uma recusa libera o estoque. Se o resultado continuar incerto, a reserva permanece até a conciliação. Se a gravação falhar após a autorização, a SAGA tenta estornar antes de liberar o saldo.
 
 ## Consequências
@@ -42,14 +44,14 @@ A coreografia deixaria cada serviço reagir ao passo anterior. Para o atendiment
 - **Positivas:** o catálogo escala sozinho (C1); a reserva de estoque continua sendo uma transação local (C2); o Pós-venda pode ficar fora do ar sem parar a venda (C6); cada time tem serviços próprios.
 - **Negativas:** surgem falhas parciais, chamadas remotas e consistência eventual entre Estoque e Vitrine. Um pedido pode ficar em `requer_intervencao`, que exige uma fila de atendimento. Consultas que cruzam serviços passam a exigir API ou cópia por evento.
 - **Trabalho adicional:** chassi com prazo, disjuntor e correlação; outbox no serviço de Pedidos; inbox nos consumidores; uma tela de atendimento para pedidos em `requer_intervencao`.
-- **Risco aceito:** a Vitrine pode exibir saldo defasado. A meta proposta é limitar o atraso a 5 s. Somente Estoque confirma a reserva.
+- **Risco aceito:** o frete de contingência pode diferir do valor cobrado pela transportadora. A Vitrine pode exibir saldo defasado. A meta proposta é limitar o atraso a 5 s. Somente Estoque confirma a reserva.
 
 ## Evidências
 
 - [Caso Netflix no Módulo 3](https://marco-mendes.github.io/arquitetura-software/modulo-3-servicos/casos-reais/) e [aplicação à Loja Aurora](../docs/4-servicos-e-dados.md).
 - [POC 2](../poc/2-fechamento-de-pedido/evidencia.md): pagamento recusado com estoque liberado, disjuntor abrindo e fechando, compensação que falha indo para `requer_intervencao` e evento repetido gerando uma só nota fiscal.
 - Nos [testes do fechamento](../poc/2-fechamento-de-pedido/tests/test_fechamento.py), `test_disputa_pela_ultima_unidade` executa 1.000 tentativas com 16 trabalhadores e registra uma reserva e uma autorização em memória. `test_falha_local_apos_autorizacao` cobre o estorno concluído e o pendente.
-- O [fluxo integrado](../fluxo_integrado.py) usa um adaptador local. A disputa no PostgreSQL, o atraso da projeção de saldo e o efeito de uma falha real de rede ainda precisam de ensaio.
+- O [fluxo integrado](../fluxo_integrado.py) usa um adaptador local. A disputa no PostgreSQL, o atraso da projeção de saldo, a cotação de frete com o Pós-venda parado e o efeito de uma falha real de rede ainda precisam de ensaio.
 
 ## Revisão
 

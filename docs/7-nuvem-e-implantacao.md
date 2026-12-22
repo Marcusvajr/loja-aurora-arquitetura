@@ -7,7 +7,7 @@ A AWS foi escolhida como provedor porque oferece os serviços gerenciados usados
 | Componente | Modelo de execução | Serviço AWS | Por que |
 | --- | --- | --- | --- |
 | Gateway (Kong), BFFs, Vitrine, Pedidos, Estoque, Pagamentos | Contêiner gerenciado sem servidor para administrar (PaaS de contêiner) | ECS com Fargate | Carga contínua e síncrona; sem máquina virtual para manter |
-| Consumidores do Pós-venda (fiscal, entrega, notificações) | Base regular com tarefas extras interrompíveis | ECS com Fargate e Fargate Spot | Carga assíncrona: se a tarefa for interrompida, a mensagem volta para a fila |
+| Pós-venda (consumidores de fiscal, entrega e notificações, mais a API de cotação) | Base regular com tarefas extras interrompíveis | ECS com Fargate e Fargate Spot | A API de cotação roda na base regular. O restante é carga assíncrona: se a tarefa for interrompida, a mensagem volta para a fila |
 | Geração de miniaturas, importação do catálogo | Função acionada por evento (FaaS) | Lambda | Carga rara e em rajadas: paga só quando roda ([POC 3](../poc/3-implantacao/)) |
 | Bancos relacionais | Banco gerenciado (PaaS) | RDS PostgreSQL Multi-AZ | *Backup*, *failover* e atualização feitos pelo provedor |
 | Busca | Gerenciado | OpenSearch Service | Busca textual do catálogo |
@@ -78,6 +78,7 @@ Os números abaixo partem do enunciado e de suposições marcadas. Antes da Blac
 | Criação de pedidos | 120 por minuto | 2 |
 | Consultas de pedido (acompanhamento) | Suposição: 5 consultas por pedido | 10 |
 | Chamadas internas do fechamento | 3 chamadas no sucesso (conferir preço, reservar e autorizar) | 6, sem compensações nem repetições |
+| Cotações de frete | Suposição: 3 cotações por pedido, da Vitrine ao Pós-venda | 6 |
 | Visualizações de produto | 60 mil por minuto (C1) | 1.000 na CDN |
 | Visualizações que chegam à Vitrine | Suposição: 90% atendidas pela CDN (cache de 60 s) | 100 |
 | Consultas de disponibilidade | Hipótese de 1 consulta por página, agregada pela CDN por SKU com até 2 s de cache e 3 s para projetar o evento | De 0 a 1.000 na origem, conforme a repetição dos SKUs |

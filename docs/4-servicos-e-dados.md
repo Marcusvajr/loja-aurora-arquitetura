@@ -32,7 +32,7 @@ A arquitetura de destino reúne os nove contextos em **cinco serviços de negóc
 | Pedidos | Pedidos e orquestrador da SAGA | Pedidos | Coração da venda; implanta sem depender dos outros times |
 | Estoque | Estoque | Operações | Dono da consistência forte da reserva (C2) |
 | Pagamentos | Pagamentos (adaptadores do provedor) | Pedidos | Isola a integração com dados financeiros e o disjuntor do provedor |
-| Pós-venda | Entrega, Fiscal, Notificações | Operações | Reage a eventos; pode atrasar sem parar a venda (C6) |
+| Pós-venda | Entrega, Fiscal, Notificações | Operações | Reage a eventos e cota o frete; se parar, a Vitrine cota pela cópia da tabela de contingência (C6) |
 
 O cadastro de Clientes fica no legado até a última fase. Depois, passa a ser um módulo de apoio em Pedidos, com tabelas e acesso próprios. Os cinco serviços representam a divisão de negócio. Gateway, BFFs e funções de apoio também têm implantação própria.
 
@@ -80,7 +80,8 @@ flowchart TB
 | Dado | Dono | Banco | Quem mais usa e como |
 | --- | --- | --- | --- |
 | Produto, preço de vitrine, fotos | Vitrine | PostgreSQL (fonte) + OpenSearch (busca) | Pedidos recebe o preço no corpo do pedido e confere com a Vitrine por API |
-| Carrinho | Vitrine | Redis com expiração de 7 dias | Ninguém |
+| Carrinho e cotação de frete escolhida | Vitrine | Redis com expiração de 7 dias | Pedidos confere preço e frete com a Vitrine por API |
+| Tabela de frete de contingência | Pós-venda (Entrega) | PostgreSQL | Vitrine mantém uma cópia, atualizada por API uma vez por dia |
 | Pedido, itens, situação, passos da SAGA, outbox | Pedidos | PostgreSQL | Pós-venda recebe por evento; atendimento consulta por API |
 | Chaves de idempotência | Pedidos | PostgreSQL, guardadas por 24 h | Ninguém |
 | Saldo e reservas por SKU | Estoque | PostgreSQL | Vitrine mantém uma cópia de leitura atualizada por evento (CQRS) |
@@ -159,10 +160,11 @@ Toda chamada síncrona tem prazo. Sem prazo, uma dependência lenta prende as co
 | Pedidos → Estoque (reservar) | 500 ms | 3 tentativas com intervalos de 50 e 100 ms | Sim | Sem saldo, cancelar. Sem resposta, conciliar a reserva |
 | Pedidos → Pagamentos (autorizar) | 3 s (na POC, 0,5 s) | 3 tentativas com o mesmo `pedido_id` | Sim, abre com 5 falhas seguidas ou 50% em 20 chamadas | Recusa libera o estoque. Resultado incerto mantém a reserva |
 | Pedidos → Estoque (liberar) | 500 ms | 3 vezes | Não | Pedido em `requer_intervencao` |
-| Pós-venda → Transportadora (cotar) | 1,5 s | 2 vezes | Sim | Tabela de frete de contingência (C6) |
+| Vitrine → Pós-venda (cotar frete) | 3,5 s | Não repete, porque o Pós-venda já repete | Sim | Cópia da tabela de contingência na Vitrine (C6) |
+| Pós-venda → Transportadora (cotar) | 1,5 s | 2 tentativas no total | Sim | Tabela de frete de contingência (C6) |
 | Pós-venda → Emissor de NF-e | 5 s | Pela fila: até 3 recebimentos | Sim | Mensagem na DLQ e alarme |
 
-**Como testar a contingência da transportadora.** Na homologação, simular 40 minutos de indisponibilidade e comparar o número de pedidos elegíveis com os aceitos. Conferir a cotação pela tabela local e, na recuperação, verificar se cada coleta pendente foi solicitada uma única vez. A indisponibilidade do provedor de pagamento na POC 2 é outro cenário.
+**Como testar a contingência da transportadora.** Na homologação, simular 40 minutos de indisponibilidade e comparar o número de pedidos elegíveis com os aceitos. Conferir a cotação pela tabela de contingência, repetir o ensaio com o Pós-venda parado e, na recuperação, verificar se cada coleta pendente foi solicitada uma única vez. A indisponibilidade do provedor de pagamento na POC 2 é outro cenário.
 
 **Orçamento de nova tentativa:** as tentativas só acontecem para erros transitórios (prazo esgotado, `503`). Um pagamento recusado não é repetido.
 
