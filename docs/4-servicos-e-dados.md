@@ -41,39 +41,46 @@ O cadastro de Clientes fica no legado até a última fase. Depois, passa a ser u
 ```mermaid
 flowchart TB
     accTitle: Cinco serviços de negócio e seus dados
-    accDescr: Vitrine atende as consultas. Pedidos confere preços, reserva no Estoque e solicita autorização a Pagamentos. Cada serviço controla seus dados.
+    accDescr: Os canais chegam aos serviços pelo gateway e pelos BFFs. Vitrine pede a cotação de frete ao Pós-venda. Pedidos confere preços, reserva no Estoque e solicita autorização a Pagamentos. Cada serviço controla seus dados.
     canais["Canais de venda, atendimento e coletores"] --> gw["Gateway Kong"]
-    gw -->|"site e atendimento"| web["BFF Web"]
-    gw -->|"aplicativo"| app["BFF Móvel"]
-    web --> vit["Vitrine"]
-    web --> ped["Pedidos · SAGA"]
-    app --> vit
-    app --> ped
-    gw -->|"marketplace"| vit
+    gw -->|"site, atendimento e aplicativo"| bff["BFF Web e BFF Móvel"]
     gw -->|"marketplace"| ped
-    gw -->|"movimentos do CD"| est["Estoque"]
+    gw -->|"marketplace"| vit
+    gw -->|"movimentos do CD"| est
+    bff --> vit["Vitrine"]
+    bff --> ped["Pedidos · SAGA"]
     ped -->|"conferir preço"| vit
-    ped -->|"reservar ou liberar"| est
+    ped -->|"reservar ou liberar"| est["Estoque"]
     ped -->|"autorizar ou estornar"| pag["Pagamentos"]
+    vit -->|"cotar frete"| pos["Pós-venda"]
     pag --> prov["Provedor de pagamento"]
-    ped -.->|"confirmação ou cancelamento"| broker[["SNS e SQS"]]
-    est -.->|"saldo por SKU"| broker
-    broker -.->|"atualizar saldo"| vit
-    broker -.->|"eventos de pedido"| pos["Pós-venda"]
-    pos -.->|"nota, despacho e entrega"| broker
-    broker -.->|"despacho e entrega"| ped
-    pos --> transp["Transportadora"]
-    pos --> nfe["Emissor fiscal"]
-    vit --- dbv[("PostgreSQL, Redis e OpenSearch")]
-    ped --- dbp[("PostgreSQL de Pedidos e outbox")]
-    est --- dbe[("PostgreSQL de Estoque")]
-    pag --- dbpag[("PostgreSQL de Pagamentos")]
-    pos --- dbpos[("PostgreSQL de Pós-venda")]
+    pos --> ext["Transportadora e emissor fiscal"]
+    vit --- dbv[("PostgreSQL, Redis<br/>e OpenSearch")]
+    ped --- dbp[("PostgreSQL<br/>e outbox")]
+    est --- dbe[("PostgreSQL<br/>e outbox")]
+    pag --- dbpag[("PostgreSQL")]
+    pos --- dbpos[("PostgreSQL, outbox<br/>e inbox")]
 ```
 
 *Figura 1 — Contêineres do backend da Loja Aurora. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** o gateway encaminha os canais pelas rotas da [Parte 5](5-governanca.md). Cada serviço acessa apenas seus próprios dados. As setas contínuas mostram chamadas diretas. Pedidos consulta o preço na Vitrine, solicita reserva em Estoque e delega a autorização a Pagamentos. As setas tracejadas mostram eventos. A Vitrine recebe alterações de saldo. O Pós-venda recebe confirmações e cancelamentos, trata nota e entrega e comunica o andamento a Pedidos. A [Parte 6](6-eventos.md) detalha os consumidores.
+**Leitura textual da figura:** o gateway encaminha os canais pelas rotas da [Parte 5](5-governanca.md). Cada serviço acessa apenas seus próprios dados. As setas mostram chamadas diretas, e as linhas sem ponta ligam cada serviço ao seu banco. Os dois BFFs aparecem juntos porque chamam os mesmos serviços. Pedidos confere o preço na Vitrine, solicita reserva em Estoque e delega a autorização a Pagamentos. A Vitrine pede a cotação de frete ao Pós-venda.
+
+```mermaid
+flowchart LR
+    accTitle: Eventos entre os serviços de negócio
+    accDescr: Pedidos, Estoque e Pós-venda publicam eventos no SNS e SQS. Vitrine, Pós-venda e Pedidos consomem os eventos de interesse.
+    p1["Pedidos"] -.->|"confirmação ou cancelamento"| broker[["SNS e SQS"]]
+    p2["Estoque"] -.->|"saldo por SKU"| broker
+    p3["Pós-venda"] -.->|"nota, despacho e entrega"| broker
+    broker -.->|"eventos de pedido"| c1["Pós-venda"]
+    broker -.->|"saldo por SKU"| c2["Vitrine"]
+    broker -.->|"despacho e entrega"| c3["Pedidos"]
+```
+
+*Figura 2 — Eventos entre os serviços de negócio. Fonte: projeto Loja Aurora.*
+
+**Leitura textual da figura:** à esquerda estão os serviços que publicam e à direita os que consomem. Pedidos e Pós-venda aparecem dos dois lados. A Vitrine recebe alterações de saldo. O Pós-venda recebe confirmações e cancelamentos, trata nota e entrega e comunica o andamento a Pedidos. A [Parte 6](6-eventos.md) detalha os consumidores.
 
 ## 4.3 Dono de cada dado e persistência
 
@@ -131,7 +138,7 @@ stateDiagram-v2
     requer_intervencao --> autorizado: autorização conciliada e reserva válida
 ```
 
-*Figura 2 — Estados do pedido na SAGA de fechamento. Fonte: projeto Loja Aurora.*
+*Figura 3 — Estados do pedido na SAGA de fechamento. Fonte: projeto Loja Aurora.*
 
 **Leitura textual da figura:** o pedido começa em `recebido`. Se o preço não conferir ou faltar saldo, o fluxo termina antes do pagamento. Se a reserva ficar sem resposta, o atendimento precisa verificar o estoque. Com a reserva confirmada, a SAGA solicita a autorização e só confirma a venda quando consegue gravar o pedido e o evento juntos. Uma recusa exige liberar o estoque. Se a gravação falhar após a autorização, o estorno deve ocorrer antes dessa liberação. Uma reserva ou autorização incerta, um estorno pendente ou uma falha ao devolver o saldo levam a `requer_intervencao`. As saídas desse estado representam a conciliação proposta para a operação. A POC 2 registra a pendência e encerra a execução nesse ponto.
 
