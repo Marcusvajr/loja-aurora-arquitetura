@@ -6,7 +6,7 @@
 
 ## Contexto
 
-A aplicação única da Loja Aurora atende site, aplicativo e marketplace com um banco compartilhado por todas as capacidades. Esse banco foi a causa do incidente I1 (lentidão na Black Friday). A equipe tem três times de cinco pessoas e nenhum time de infraestrutura. A decisão trata do estilo de organização do backend novo no primeiro momento da migração. A escolha de quais partes viram serviços separados fica fora deste registro.
+A aplicação única da Loja Aurora atende site, aplicativo e marketplace com um banco compartilhado por todas as capacidades. Na Black Friday, a disputa por recursos entre busca, carrinho e fechamento deixou a página de produto lenta (I1). A equipe tem três times de cinco pessoas e nenhum time de infraestrutura. A decisão trata do estilo de organização do backend novo no primeiro momento da migração. A escolha de quais partes viram serviços separados fica fora deste registro.
 
 ## Forças
 
@@ -30,30 +30,30 @@ Para os três times, uma implantação inicial reduz o trabalho operacional. Se 
 
 Adotar o **monólito modular** como estilo inicial, com camadas dentro de cada módulo e microkernel nos adaptadores de pagamento e transportadora.
 
-O caso do **Prime Video** é o argumento central. A equipe de monitoramento de transmissões desenhou o serviço como componentes *serverless* distribuídos, orquestrados por Step Functions e trocando dados pelo S3. A arquitetura bateu em um limite de escala com cerca de 5% da carga esperada, e o custo vinha justamente da comunicação entre as partes. Quando a equipe juntou tudo em um único processo, o custo de infraestrutura caiu mais de 90%. A lição para a Loja Aurora é que distribuir antes de medir troca um problema conhecido (o banco compartilhado) por outros que a equipe ainda não sabe operar: rede, falha parcial e consistência entre serviços. Os esquemas deixam claro quem pode alterar cada dado. A disputa pelos mesmos recursos físicos ainda depende de cache, réplicas e, se preciso, separação física.
+No **Prime Video**, o problema estava no monitoramento de transmissões. A equipe dividiu o serviço em componentes *serverless* distribuídos, orquestrados por Step Functions e trocando dados pelo S3. A arquitetura bateu em um limite de escala com cerca de 5% da carga esperada, e o custo vinha justamente da comunicação entre as partes. Quando a equipe juntou tudo em um único processo, o custo de infraestrutura caiu mais de 90%. A lição para a Loja Aurora é que distribuir antes de medir troca um problema conhecido (o banco compartilhado) por outros que a equipe ainda não sabe operar: rede, falha parcial e consistência entre serviços. Os esquemas deixam claro quem pode alterar cada dado. A disputa pelos mesmos recursos físicos ainda depende de cache, réplicas e, se preciso, separação física.
 
-O caso não prova que monólito é sempre melhor. O próprio artigo do Prime Video diz que a primeira versão distribuída foi uma boa escolha para construir rápido. O que ele mostra é que a unidade de implantação deve seguir uma necessidade medida, e por isso este ADR já define o gatilho de revisão.
+A redução de custo observada no Prime Video não serve como previsão para a Aurora. Aqui a comparação deve usar a latência do catálogo e do fechamento sob a mesma carga.
 
 ## Consequências
 
-- **Positivas:** uma esteira, um processo para monitorar e transações locais (inclusive a reserva de estoque). Cada módulo pode ganhar réplica de leitura e cache sem afetar os outros.
+- **Positivas:** uma esteira, um processo para monitorar e transações locais (inclusive a reserva de estoque). O Catálogo pode atender parte das leituras por cache e réplica, mas ainda divide recursos com os outros módulos.
 - **Negativas:** todos os módulos escalam juntos e uma falha grave no processo derruba tudo. Uma implantação ruim de um time afeta os outros.
 - **Trabalho adicional:** configurar o `import-linter` na esteira, separar os esquemas e os usuários do banco e criar o arquivo `CODEOWNERS`.
-- **Risco aceito:** módulos podem acabar lendo dados uns dos outros. A verificação automática de dependências reduz esse risco.
+- **Risco aceito:** módulos podem acabar lendo dados uns dos outros. O verificador de dependências identifica importações indevidas. As permissões do banco precisam impedir o acesso direto às tabelas de outro módulo.
 
 ## Evidências
 
 - [Caso Prime Video no Módulo 1](https://marco-mendes.github.io/arquitetura-software/modulo-1-visao-geral/casos-reais/) e [aplicação à Loja Aurora](../docs/2-estilo-e-estrutura.md).
-- A [POC 1](../poc/1-api-de-pedidos/) implementa o módulo de Pedidos em camadas, com o domínio sem dependência de framework.
+- Na [POC 1](../poc/1-api-de-pedidos/tests/test_api_pedidos.py), os testes de cálculo do total e de pedido vazio exercitam o [domínio](../poc/1-api-de-pedidos/pedidos/dominio/pedido.py) sem iniciar o gateway. A prova cobre um módulo, não a integração dos oito.
 - Verificação proposta para a esteira de produção com `import-linter`, ainda fora das POCs.
-- Medição planejada de p95 por módulo para verificar se um módulo isolado ainda sofre com a carga dos outros.
+- **Ensaio proposto para C1.** Manter 120 pedidos por minuto por uma hora. Comparar o fechamento com e sem a carga estimada de 1.000 visualizações por segundo e observar CPU, disco e conexões do banco.
 
 ## Revisão
 
-Reavaliar quando ocorrer qualquer um destes eventos:
+A equipe deve reavaliar a implantação inicial nestas situações.
 
-- um teste de carga com o perfil de C1 mostrar o p95 da página de produto acima de 300 ms por causa de outro módulo;
-- um time precisar implantar mais de uma vez por semana e for bloqueado pela implantação de outro time;
-- um módulo precisar de um modelo de execução diferente, como função acionada por evento.
+- O ensaio de C1 indica que a disputa entre módulos eleva o p95 da página de produto acima de 300 ms ou o do POST de pedidos acima de 800 ms, mesmo com cache e réplica de leitura.
+- Uma alteração isolada fica mais de dois dias úteis sem chegar à produção por depender da publicação de outro time (C4).
+- Um módulo precisa de um modelo de execução diferente, como função acionada por evento.
 
-A análise da Parte 4 concluiu que a diferença de carga entre catálogo e pedidos no pico (hipótese de 500 visualizações para cada pedido) e a falha externa do incidente I4 justificam separar algumas partes em serviços. Isso levou ao [ADR-003](ADR-003-decomposicao-em-servicos.md).
+O [ADR-003](ADR-003-decomposicao-em-servicos.md) define o destino da migração. A proposta de extração considera o incidente I4 e a hipótese de 500 visualizações por pedido. A equipe ainda precisa medir a contenção antes de ampliar a implantação.

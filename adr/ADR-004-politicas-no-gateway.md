@@ -6,7 +6,7 @@
 
 ## Contexto
 
-Com cinco serviços, dois BFFs e três tipos de consumidor externo, as políticas de identidade, escopo, limite de tráfego e correlação precisam ser iguais em todos os pontos de entrada. O enunciado não informa como a equipe implanta hoje. Uma alteração manual divergente entre réplicas é um risco a evitar. Este registro decide onde ficam as políticas transversais e como elas e o código chegam à produção. As regras de negócio, como "este pedido é deste cliente", ficam nos serviços e estão fora deste registro.
+Site, aplicativo, marketplace, atendimento e coletores do CD acessam serviços com permissões diferentes. O gateway precisa aplicar as políticas de cada canal da mesma forma em todas as réplicas. O enunciado não informa como a equipe implanta hoje. Uma alteração manual divergente entre réplicas é um risco a evitar. Este registro decide onde ficam as políticas transversais e como elas e o código chegam à produção. As regras de negócio, como "este pedido é deste cliente", ficam nos serviços e estão fora deste registro.
 
 ## Forças
 
@@ -31,11 +31,11 @@ Concentrar a política no gateway facilita descobrir qual regra estava ativa dur
 
 Adotar **políticas transversais (token, escopo, limite e correlação) no gateway Kong em modo declarativo**, com a configuração versionada no Git, revisada em *pull request* e aplicada só pela esteira. **Toda implantação, de código ou de configuração, é feita pela esteira** com imagem imutável, e a esteira confere no fim que todas as réplicas estão na mesma versão.
 
-O caso da **Knight Capital** é o argumento. Em 1º de agosto de 2012, a empresa perdeu mais de 460 milhões de dólares em 45 minutos. A causa foi uma implantação manual em oito servidores na qual um técnico deixou de atualizar um deles. O servidor esquecido ainda tinha um código desativado desde 2003, o Power Peg, que voltou a funcionar porque uma *flag* foi reaproveitada. Na tentativa de corrigir, a equipe removeu o código novo dos sete servidores corretos, o que espalhou o defeito para os oito. A SEC registrou que a empresa não tinha controles de governança de tecnologia suficientes para garantir uma implantação ordenada nem para impedir a ativação de código que não deveria mais estar em uso. O caso mostra três coisas que esta decisão trata:
+Na **Knight Capital**, uma implantação manual deixou um dos oito servidores com uma versão antiga. Ao reutilizar uma *flag*, a equipe ativou um trecho de código que deveria estar desativado. A tentativa de reversão espalhou a falha. Na Aurora, uma divergência parecida poderia fazer duas réplicas aceitarem escopos diferentes para consultar o mesmo pedido.
 
-- **Implantação manual gera réplicas diferentes.** Por isso a implantação é só pela esteira e a esteira confere a versão de todas as réplicas.
-- **Código morto atrás de *flag* é risco.** Por isso a política da Parte 5 manda remover código sem uso e alerta sobre *flag* com mais de 90 dias.
-- **Controles que existem mas não interrompem nada não protegem.** Os controles da Knight mostravam o problema sem parar o sistema. Por isso o limite de tráfego no gateway bloqueia (`429`) em vez de só registrar, e o alarme de SLO aciona o plantão automaticamente.
+Na implantação gradual, a esteira deve conferir quais réplicas estão no grupo de teste e quais continuam na versão estável. Uma divergência fora desses grupos interrompe a promoção. Ao final, todas devem executar a versão aprovada.
+
+A regra de titularidade continua em Pedidos. Mesmo com token válido e permissão de leitura, um cliente não pode consultar o pedido de outra conta. A consulta de terceiros exige também o escopo de atendimento.
 
 ## Consequências
 
@@ -49,12 +49,13 @@ O caso da **Knight Capital** é o argumento. Em 1º de agosto de 2012, a empresa
 - [Caso Knight Capital no Módulo 4](https://marco-mendes.github.io/arquitetura-software/modulo-4-governanca/casos-reais/) e [aplicação à Loja Aurora](../docs/5-governanca.md).
 - [POC 1](../poc/1-api-de-pedidos/evidencia.md): o gateway devolve `401`, `403` e `429` antes de chegar à API, e o mesmo `correlation_id` aparece no log do gateway e da API.
 - [`politicas.yaml`](../poc/1-api-de-pedidos/gateway/politicas.yaml) e [`kong.yml`](../poc/1-api-de-pedidos/gateway/kong.yml): o primeiro é executado e o segundo ilustra uma configuração parcial de referência.
-- O gateway da POC não sobe sem a variável de ambiente com o segredo, o que mostra o segredo fora do código.
+- Os [testes da API](../poc/1-api-de-pedidos/tests/test_api_pedidos.py) cobrem token expirado, escopo insuficiente, consulta por outra conta e o cabeçalho `Retry-After`. A cota da demonstração é de cinco requisições por conta em dez segundos, com contador em memória.
+- **Ensaio proposto.** Em homologação, alternar requisições entre duas réplicas do Kong e verificar se ambas usam a mesma cota no Redis. A POC não testa esse contador compartilhado nem a distribuição de certificados.
 
 ## Revisão
 
-Reavaliar se:
+A equipe deve reavaliar a decisão nestas situações.
 
-- o número de serviços passar de 15, ou se o modelo de execução mudar para Kubernetes (sinal a favor de *service mesh* para mTLS e políticas entre serviços);
-- a latência adicionada pelo gateway passar de 20 ms no p95;
-- algum time precisar de uma política que o gateway não consegue aplicar sem conhecer regra de negócio.
+- O número de serviços passa de 15 ou a equipe adota Kubernetes, o que justifica comparar o chassi atual com uma malha de serviços.
+- O p95 do tempo gasto pelo gateway, descontado o tempo de espera pela API em cada requisição, passa de 20 ms durante o ensaio de C1.
+- Uma regra no gateway passa a depender de dados do pedido. Nesse caso, rever a divisão de responsabilidades com o serviço dono do dado.

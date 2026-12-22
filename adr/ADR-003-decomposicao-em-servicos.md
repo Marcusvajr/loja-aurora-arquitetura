@@ -6,7 +6,7 @@
 
 ## Contexto
 
-O ADR-001 começou com um monólito modular e definiu gatilhos para revisar. A Parte 4 mostrou que três forças pedem separação física de algumas partes: o cenário de teste estima 500 visualizações por pedido, uma integração externa lenta não pode parar a venda (I4) e só a reserva de estoque precisa de consistência forte (C2). A decisão trata de quantos serviços de negócio o backend terá, quem é dono de cada dado e como o fechamento coordena serviços com bancos diferentes. A tecnologia de mensageria fica no ADR-005 e o modelo de execução no ADR-006.
+O ADR-001 começou com um monólito modular e definiu gatilhos para revisar. A Parte 4 mostrou que três forças pedem separação física de algumas partes: o cenário de teste estima 500 visualizações por pedido, uma integração externa lenta não pode parar a venda (I4) e a reserva precisa de consistência forte mesmo quando a Vitrine exibe um saldo defasado (C2). A decisão trata de quantos serviços de negócio o backend terá, quem é dono de cada dado e como o fechamento coordena serviços com bancos diferentes. A tecnologia de mensageria fica no ADR-005 e o modelo de execução no ADR-006.
 
 ## Forças
 
@@ -33,25 +33,28 @@ Adotar **cinco serviços de negócio, banco por serviço e SAGA orquestrada pelo
 
 O caso da **Netflix** é o argumento principal. Em agosto de 2008, uma corrupção no banco relacional central, com escala vertical, deixou a empresa três dias sem enviar DVDs, e a falha atingiu a operação inteira. A Netflix concluiu que um banco único não acompanharia o crescimento e, durante sete anos, reconstruiu a plataforma na nuvem com serviços donos dos próprios dados. Na Aurora, a falha foi disputa de recursos, enquanto na Netflix houve corrupção de dados. O ponto em comum é o alcance do problema quando várias capacidades dependem da mesma base. Por isso a regra central deste ADR é que nenhum serviço lê o banco de outro.
 
-O caso também ajuda a limitar a decisão. A Netflix chegou a uma arquitetura ativa-ativa em várias regiões e a ferramentas como Chaos Monkey e Chaos Kong, com centenas de engenheiros e um ferramental próprio de entrega. O material da disciplina lembra que o Chaos Monkey depende do Spinnaker: copiar a ferramenta sem a plataforma e as práticas reproduz só uma parte do método. A Loja Aurora tem 15 pessoas. Por isso a decisão separa as capacidades com riscos distintos (cinco serviços, não nove) e adota a parte do método que cabe na equipe: prazo, disjuntor e compensação em toda chamada síncrona, testados na POC 2.
+O exemplo da Netflix ajuda a justificar o isolamento dos dados, mas não determina quantos serviços a Aurora deve operar. Os três times assumem cinco unidades. Vitrine absorve as leituras, Estoque decide se há saldo, Pagamentos isola o provedor, Pedidos coordena a compra e Pós-venda reúne Entrega, Fiscal e Notificações.
+
+A coreografia deixaria cada serviço reagir ao passo anterior. Para o atendimento, isso exigiria reconstruir o fechamento em vários consumidores (I6). Com a orquestração, Pedidos registra cada passo. Uma recusa libera o estoque. Se o resultado continuar incerto, a reserva permanece até a conciliação. Se a gravação falhar após a autorização, a SAGA tenta estornar antes de liberar o saldo.
 
 ## Consequências
 
 - **Positivas:** o catálogo escala sozinho (C1); a reserva de estoque continua sendo uma transação local (C2); o Pós-venda pode ficar fora do ar sem parar a venda (C6); cada time tem serviços próprios.
 - **Negativas:** surgem falhas parciais, chamadas remotas e consistência eventual entre Estoque e Vitrine. Um pedido pode ficar em `requer_intervencao`, que exige uma fila de atendimento. Consultas que cruzam serviços passam a exigir API ou cópia por evento.
 - **Trabalho adicional:** chassi com prazo, disjuntor e correlação; outbox no serviço de Pedidos; inbox nos consumidores; uma tela de atendimento para pedidos em `requer_intervencao`.
-- **Risco aceito:** atraso de até 5 s no saldo exibido na vitrine.
+- **Risco aceito:** a Vitrine pode exibir saldo defasado. A meta proposta é limitar o atraso a 5 s. Somente Estoque confirma a reserva.
 
 ## Evidências
 
 - [Caso Netflix no Módulo 3](https://marco-mendes.github.io/arquitetura-software/modulo-3-servicos/casos-reais/) e [aplicação à Loja Aurora](../docs/4-servicos-e-dados.md).
 - [POC 2](../poc/2-fechamento-de-pedido/evidencia.md): pagamento recusado com estoque liberado, disjuntor abrindo e fechando, compensação que falha indo para `requer_intervencao` e evento repetido gerando uma só nota fiscal.
-- O teste `test_disputa_pela_ultima_unidade` executa 1.000 tentativas com 16 trabalhadores, uma reserva e uma autorização em memória. Validar o mesmo cenário no PostgreSQL e o tempo de atualização da Vitrine na fase 2.
+- Nos [testes do fechamento](../poc/2-fechamento-de-pedido/tests/test_fechamento.py), `test_disputa_pela_ultima_unidade` executa 1.000 tentativas com 16 trabalhadores e registra uma reserva e uma autorização em memória. `test_falha_local_apos_autorizacao` cobre o estorno concluído e o pendente.
+- O [fluxo integrado](../fluxo_integrado.py) usa um adaptador local. A disputa no PostgreSQL, o atraso da projeção de saldo e o efeito de uma falha real de rede ainda precisam de ensaio.
 
 ## Revisão
 
-Reavaliar se:
+A equipe deve reavaliar a decisão nestas situações.
 
-- um contexto dentro de uma unidade precisar escalar ou implantar de forma independente (por exemplo, Fiscal com volume muito diferente de Notificações);
-- dois serviços passarem a mudar sempre juntos, sinal de que a fronteira está errada e eles devem voltar a ser um só;
-- mais de 1% dos pedidos cair em `requer_intervencao` num mês.
+- O Fiscal precisa escalar separadamente para cumprir a meta de emitir 99% das notas em até dez minutos.
+- Uma mudança prevista para um módulo exige implantação conjunta de dois serviços e ultrapassa os dois dias úteis de C4.
+- A proporção de pedidos em `requer_intervencao` supera 1% no mês. Esse limiar é uma hipótese operacional. Investigar os motivos da intervenção antes de alterar as fronteiras.

@@ -30,14 +30,14 @@ Para a Aurora, a compatibilidade com aplicativos antigos e o custo de integraç�
 
 ## Decisão
 
-Adotar **REST com contrato OpenAPI escrito antes do código**, com as regras:
+Adotar **REST com OpenAPI**. A equipe propõe o contrato antes da implementação e aplica as seguintes regras.
 
-- dentro de uma versão maior, só mudanças aditivas, verificadas na esteira;
-- mudança incompatível só como nova versão maior, publicada em paralelo, com cabeçalhos `Deprecation` e `Sunset` e prazo mínimo de 6 meses;
-- `Idempotency-Key` obrigatória em todo POST que cria recurso;
-- erros em Problem Details com `codigo` estável.
+- Na mesma versão, aceitar apenas mudanças aditivas compatíveis. Validar a resposta e comparar o contrato com a versão publicada.
+- Publicar mudanças incompatíveis em uma nova versão maior. Anunciar a migração com `Deprecation` e `Sunset`. Manter a anterior por pelo menos seis meses e só retirá-la quando receber menos de 2% das chamadas (C3).
+- Exigir `Idempotency-Key` em todo POST de criação. Em Pedidos, a chave vale por conta. Se a resposta se perder, o cliente repete a chave e o corpo. Alterar o corpo com a mesma chave gera `409`.
+- Retornar erros em Problem Details com `codigo` estável e identificador de correlação.
 
-O caso da **API do Twitter** é o argumento. Por anos, o Twitter foi moldado por clientes de terceiros que viviam do contrato publicado. Em 2012, a versão 1.1 restringiu o acesso. Em agosto de 2018, a troca das APIs de fluxo contínuo pela Account Activity API mudou o próprio estilo de interação: quem recebia eventos por conexão aberta passou a precisar de endereço público, certificado e disponibilidade permanente, e produtos como o Favstar fecharam por não conseguir arcar com isso. O caso mostra que, para quem consome, uma API é uma dependência que ele não controla, e que mudar o estilo ou o contrato tem custo alto para o consumidor. A Loja Aurora está do lado de quem publica: o marketplace e o aplicativo antigo dependem dela como os clientes de terceiros dependiam do Twitter. Por isso o contrato é tratado como promessa pública, com regra de evolução escrita, verificação automática e prazo de desativação conhecido. O caso também pesa contra trocar de estilo depois. Escolher um estilo simples e estável agora é mais barato do que migrar os consumidores mais tarde.
+Em 2018, a **API do Twitter** substituiu conexões contínuas por uma integração que exigia do consumidor um endereço público para receber eventos. Isso transferiu custo operacional para quem dependia do contrato. Na Aurora, o marketplace tem calendário próprio, e versões antigas do aplicativo continuam instaladas. Por isso a retirada de uma versão depende tanto do aviso prévio quanto do uso observado no gateway.
 
 ## Consequências
 
@@ -50,12 +50,13 @@ O caso da **API do Twitter** é o argumento. Por anos, o Twitter foi moldado por
 
 - [Caso Twitter no Módulo 2](https://marco-mendes.github.io/arquitetura-software/modulo-2-apis/casos-reais/) e [aplicação à Loja Aurora](../docs/3-apis-e-integracoes.md).
 - [`docs/openapi.yaml`](../docs/openapi.yaml) válido na especificação OpenAPI 3.1.
-- [POC 1](../poc/1-api-de-pedidos/evidencia.md): respostas validadas contra o contrato, 10 cliques simultâneos com a mesma chave geram 1 pedido, e o teste de contrato detecta a renomeação de um campo.
+- Na [execução da POC 1](../poc/1-api-de-pedidos/evidencia.md), dez chamadas simultâneas criaram um pedido. Os [testes](../poc/1-api-de-pedidos/tests/test_api_pedidos.py) também distinguem falha de comunicação (`502`) de prazo esgotado (`504`). Quando a resposta se perde após a gravação, o reenvio devolve o pedido original com `200`.
+- O teste de campo renomeado cobre uma resposta incompatível. A comparação automática entre versões e a retenção das chaves por 24 horas ainda dependem da esteira e da persistência de produção. A POC usa SQLite em memória.
 
 ## Revisão
 
-Reavaliar se:
+Os limites abaixo são hipóteses para orientar a revisão.
 
-- o aplicativo precisar de mais de três chamadas para montar uma tela, mesmo com o BFF (sinal a favor de GraphQL no BFF Móvel);
-- o volume de chamadas internas síncronas passar de 500 por segundo, ou a latência entre serviços pesar no p95 do cenário C1 (sinal a favor de gRPC internamente);
-- o acompanhamento em tempo real virar requisito de negócio (sinal a favor de WebSocket ou SSE).
+- O aplicativo precisa de mais de três chamadas por tela mesmo com o BFF. Medir quantas dessas chamadas uma consulta GraphQL eliminaria.
+- O tráfego interno supera 500 chamadas síncronas por segundo ou o tempo de rede compromete C1. Comparar REST e gRPC com a mesma carga.
+- O acompanhamento de pedidos precisa de atualização em tempo real. Avaliar SSE para avisos unidirecionais e WebSocket se houver troca contínua nos dois sentidos.

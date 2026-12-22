@@ -11,9 +11,9 @@ Depois que o pedido é confirmado, Fiscal, Notificações e Entrega precisam rea
 ## Forças
 
 - **C6 · Falha externa:** um consumidor fora do ar não pode parar a venda nem atrasar os outros consumidores.
-- **C5 · Efeito único:** entrega pelo menos uma vez, com efeito exatamente uma vez.
-- **Ordem por pedido:** cancelamento não pode ser tratado antes da confirmação do mesmo pedido.
-- **Operação:** sem time de infraestrutura, o ideal é não ter corretor nem cluster para manter.
+- **C5 · Efeito único:** receber duas cópias do mesmo evento deve produzir uma única nota para o pedido.
+- **Ordem por pedido:** se houver confirmação seguida de cancelamento, o consumidor precisa respeitar essa sequência. Uma recusa de pagamento pode gerar cancelamento sem confirmação prévia.
+- **Operação:** sem time de infraestrutura, a equipe prioriza um serviço gerenciado que dispense a administração de servidores.
 - **Custo:** o volume é pequeno, e pagar por um cluster ligado o tempo todo não se justifica.
 
 ## Alternativas
@@ -29,15 +29,17 @@ O Fiscal precisa continuar de onde parou quando o emissor voltar. Uma fila dedic
 
 ## Decisão
 
-Adotar **Amazon SNS + SQS**: um tópico por domínio (FIFO para pedidos e pós-venda, com `MessageGroupId = pedido_id`), uma fila por consumidor com DLQ após 3 recebimentos, **outbox** no serviço de Pedidos e **inbox** em cada consumidor.
+Usar **SNS para distribuir eventos e SQS para manter uma fila por consumidor**. Em produção, os tópicos de pedidos e pós-venda e suas filas serão FIFO. O publicador usa `MessageGroupId = pedido_id` para preservar a sequência no tópico e usa `evento_id` para deduplicação. A ordem entre tópicos é independente.
 
-O caso do **LinkedIn** é usado aqui como argumento a favor e contra. A favor da arquitetura orientada a eventos: quando o LinkedIn saiu do monólito Leo para mais de 150 serviços síncronos, cada nova reação a uma ação do usuário exigia mais uma integração presa à origem. A empresa criou o Kafka em 2011 para que a origem publicasse uma vez e cada sistema interessado lesse no próprio ritmo. A Loja Aurora tem o mesmo formato de problema em escala pequena: a confirmação do pedido precisa de reação de três sistemas, e o incidente I4 mostrou o que acontece quando a origem depende de todos de forma síncrona. Por isso a decisão é publicar eventos, e não chamar cada consumidor.
+Pedidos grava a confirmação e a mensagem na mesma transação (*outbox*). O consumidor registra o identificador da mensagem e a alteração local na mesma transação (*inbox*). Após três recebimentos sem sucesso, a mensagem segue para a DLQ da fila.
 
-Contra o Kafka, neste momento: o LinkedIn chegou a trilhões de mensagens por dia e precisou criar ferramentas próprias só para operar os clusters (Cruise Control, Brooklin, Bean Counter). O Kafka resolve volume e releitura de histórico, e a Loja Aurora não tem nenhum dos dois: com 3 mil pedidos por dia e quatro eventos por pedido, a hipótese é de 360 mil eventos de origem em 30 dias, sem incluir cópias, reenvios ou mudanças de estoque. Nenhum consumidor exige releitura de histórico. Adotar o Kafka seria pegar a solução do LinkedIn sem ter o problema do LinkedIn, com um custo de operação que a equipe não tem como pagar. SNS + SQS entrega o desacoplamento que o caso ensina sem esse custo.
+O **LinkedIn** adotou o Kafka para que novos consumidores pudessem usar os mesmos eventos sem mudar os produtores. A Aurora também precisa desacoplar os consumidores. Por exemplo, se a emissão da nota atrasar, Notificações ainda pode avisar o cliente da confirmação do pedido.
+
+O volume estimado é de 3 mil pedidos por dia × 4 eventos × 30 dias, ou 360 mil eventos de origem por mês, sem contar estoque, cópias ou reenvios. Sem necessidade de reconstruir meses de dados, operar partições e retenção de um log como o do LinkedIn acrescentaria trabalho aos três times.
 
 ## Consequências
 
-- **Positivas:** sem servidores de mensageria para administrar; um consumidor novo só assina o tópico; cada consumidor tem fila, ritmo e DLQ próprios; custo baixo; teste local com Moto.
+- **Positivas:** cada consumidor tem fila, ritmo e DLQ próprios. A equipe testa os fluxos locais com Moto e dispensa a administração de servidores de mensageria.
 - **Negativas:** dependência de um serviço da AWS (*lock-in*, tratado no ADR-006); sem releitura de histórico; é preciso acompanhar vazão, retenção e atraso por fila.
 - **Trabalho adicional:** tabela de outbox e *relay* no serviço de Pedidos; tabela de inbox em cada consumidor; alarme de DLQ e de idade da mensagem mais antiga; procedimento de *redrive*.
 - **Risco aceito:** atraso de alguns segundos entre a confirmação do pedido e a emissão da nota.
@@ -45,15 +47,16 @@ Contra o Kafka, neste momento: o LinkedIn chegou a trilhões de mensagens por di
 ## Evidências
 
 - [Caso LinkedIn no Módulo 5](https://marco-mendes.github.io/arquitetura-software/modulo-5-eventos/casos-reais/) e [aplicação à Loja Aurora](../docs/6-eventos.md).
-- [POC 2](../poc/2-fechamento-de-pedido/evidencia.md), com SNS e SQS simulados pelo Moto: o mesmo evento publicado duas vezes gera uma só nota fiscal, e uma mensagem fora do contrato vai para a DLQ depois de 3 recebimentos.
+- A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) usa um [tópico padrão e duas filas com DLQs](../poc/2-fechamento-de-pedido/fechamento/mensageria.py) no Moto. A republicação gera uma nota e uma notificação. Uma mensagem inválida vai para a DLQ após três recebimentos.
+- A POC não mede ordenação FIFO nem executa o módulo de Entrega. Para validar a proposta, inverter a chegada da nota e da confirmação em homologação, repetir uma delas e verificar se há uma única solicitação de coleta. Repetir com cancelamento registrado antes da coleta e verificar se ela fica bloqueada.
 - [`pedido-confirmado.yaml`](../docs/pedido-confirmado.yaml): contrato validado pelos consumidores da POC 2.
 
 ## Revisão
 
-Reavaliar se:
+A equipe deve reavaliar a decisão nestas situações.
 
-- algum consumidor precisar reler eventos antigos (por exemplo, uma área de dados que quer reconstruir o histórico de pedidos);
-- o volume passar de 100 mensagens por segundo de forma sustentada em um tópico FIFO;
-- surgirem mais de 10 consumidores para o mesmo evento, ou a necessidade de processar fluxos em tempo real.
+- Algum consumidor precisa reler eventos antigos (por exemplo, uma área de dados que quer reconstruir o histórico de pedidos).
+- O volume passa de 100 mensagens por segundo de forma sustentada em um tópico FIFO.
+- Mais de 10 consumidores assinam o mesmo evento ou surge a necessidade de processar fluxos em tempo real.
 
-Qualquer um desses gatilhos é sinal a favor de um *log* distribuído (Amazon MSK ou Kinesis).
+Esses números são critérios de revisão propostos. Antes de trocar a tecnologia, medir o atraso por fila e comparar o custo da configuração atual com o de um log distribuído para o mesmo volume.
