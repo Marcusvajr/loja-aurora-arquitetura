@@ -7,10 +7,10 @@
 | Site | Web, por um *backend for frontend* (BFF Web) | REST/JSON | Páginas de produto cacheáveis em CDN; o BFF junta catálogo, preço e disponibilidade em uma chamada |
 | Aplicativo | Móvel, por um BFF Móvel | REST/JSON | Versões antigas continuam instaladas (I5); o BFF traduz o contrato interno para cada versão do app |
 | Marketplace parceiro | Integração com parceiro, pela API pública | REST/JSON com OpenAPI | Consumidor que a loja não controla: precisa de contrato publicado, chave, cota e *sandbox* |
-| Coletores do centro de distribuição | Dispositivo (IoT de borda) | REST/JSON com operações idempotentes e envio em lote | Se o Wi-Fi do CD cair; o coletor guarda as leituras e reenvia o lote com a mesma chave |
+| Coletores do centro de distribuição | Dispositivo (IoT de borda) | REST/JSON com operações idempotentes e envio em lote | Se o Wi-Fi do CD cair, o coletor guarda as leituras e reenvia o lote com a mesma chave |
 | Atendimento | Web interna, pelo BFF Web com escopo de atendimento | REST/JSON | Consulta de pedido e da trilha de passos da SAGA (I6) |
 | Provedor de pagamento e transportadora (de volta para a loja) | Integração por *webhook* | REST/JSON recebido, com assinatura HMAC | Avisos assíncronos (captura confirmada, objeto entregue) |
-| Serviços internos entre si | Interna | REST/JSON e eventos | Poucas chamadas síncronas (Pedidos → Estoque e Pagamentos); o restante é evento (Parte 6) |
+| Serviços internos entre si | Interna | REST/JSON e eventos | Pedidos consulta a Vitrine, reserva em Estoque e solicita autorização a Pagamentos. O Pós-venda acompanha o pedido por eventos (Parte 6) |
 
 O site, o app e o parceiro compartilham o mesmo recurso de pedido. Essa é a API multicanal. A integração em nuvem ocorre por APIs do S3, SNS e SQS, acessadas com uma identidade de serviço. Não se entrega uma credencial de nuvem ao navegador.
 
@@ -89,22 +89,23 @@ O incidente I5 aconteceu porque um campo foi renomeado e a versão antiga do apl
 Os módulos de Pagamentos e de Entrega seguem portas e adaptadores com um núcleo estável e um plugin por provedor (microkernel, Parte 2). O núcleo define o contrato. Cada plugin traduz o contrato para a API do provedor e funciona como camada anticorrupção: o modelo do provedor não vaza para o resto do backend.
 
 ```mermaid
-flowchart LR
+flowchart TB
     accTitle: Adaptadores de pagamento e frete
-    accDescr: Portas isolam os provedores e permitem que uma tabela de contingência substitua a cotação da transportadora.
-    ped["Pedidos (SAGA)"] --> portaP["Porta: ProvedorPagamento · autorizar · capturar · estornar"]
-    portaP --> pA["Plugin provedor A"]
-    portaP --> pB["Plugin provedor B (futuro)"]
-    ent["Entrega"] --> portaT["Porta: Transportadora · cotar · solicitar coleta · rastrear"]
-    portaT --> tA["Plugin transportadora A"]
-    portaT --> tC["Plugin de contingência (tabela de frete local)"]
-    pA --> extP["API do provedor"]
-    tA --> extT["API da transportadora"]
+    accDescr: Pedidos delega a autorização e o estorno a Pagamentos. Entrega usa a tabela local só para cotar frete quando a transportadora falha.
+    ped["Pedidos · SAGA"] -->|"autorizar ou estornar"| pag["Pagamentos"]
+    pag --> portaP["Porta ProvedorPagamento"]
+    portaP --> pA["Adaptador do provedor A"]
+    portaP -.-> pB["Provedor B · futuro"]
+    pA --> extP["API de pagamento"]
+    ent["Entrega · Pós-venda"] --> portaT["Porta Transportadora"]
+    portaT --> tA["Adaptador da transportadora"]
+    tA --> extT["API de frete"]
+    portaT -.->|"só cotação"| tC["Tabela local de contingência"]
 ```
 
 *Figura 1 — Portas e plugins dos adaptadores externos. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** o módulo de Pedidos conversa com uma porta chamada ProvedorPagamento, que tem três operações: autorizar, capturar e estornar. Essa porta é implementada pelo plugin do provedor A, e um provedor B pode entrar depois sem mudar Pedidos. O módulo de Entrega conversa com a porta Transportadora, com as operações cotar, solicitar coleta e rastrear. Ela tem o plugin da transportadora A e um plugin de contingência que calcula o frete por uma tabela local. Só os plugins chamam as APIs externas.
+**Leitura textual da figura:** Pedidos solicita autorização e estorno a Pagamentos. Esse serviço concentra os adaptadores de autorização, captura e estorno. Em Pós-venda, Entrega usa o adaptador da transportadora para cotar, solicitar coleta e rastrear. Se a cotação falhar, a tabela local atende as compras elegíveis. A coleta aguarda a recuperação da transportadora.
 
 | Aspecto | Pagamento | Transportadora |
 | --- | --- | --- |

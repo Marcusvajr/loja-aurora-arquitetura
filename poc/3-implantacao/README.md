@@ -11,17 +11,19 @@ Como hipótese de dimensionamento, a importação do catálogo do fornecedor (Pa
 ## Fluxo
 
 ```mermaid
-flowchart LR
-    accTitle: Geração de miniaturas
-    accDescr: O envio ao S3 aciona uma fila. A função grava a miniatura e a fila encaminha falhas repetidas para a DLQ.
-    imp["Importação do catálogo"] -->|"PUT produtos/SKU/foto.jpg"| orig[("S3 originais")]
-    orig -->|"ObjectCreated"| fila["SQS aurora-miniaturas-eventos"]
-    fila -->|"lote de até 10"| fn["Função de miniaturas"]
-    fn -->|"foto-256.webp"| mini[("S3 miniaturas")]
-    fila -->|"3 falhas"| dlq["SQS DLQ + alarme"]
+flowchart TB
+    accTitle: Geração de miniaturas por evento
+    accDescr: A fila recebe criações no prefixo produtos. A função informa quais mensagens falharam. O lote mantém os sucessos e a DLQ recebe as mensagens que esgotam as tentativas.
+    imp["Importação do catálogo"] -->|"produtos/SKU/foto.jpg"| orig[("S3 · originais")]
+    orig -->|"ObjectCreated"| fila["SQS · eventos"]
+    fila -->|"até 10 mensagens"| fn["Função de miniaturas"]
+    fn -->|"foto-256.webp"| mini[("S3 · miniaturas")]
+    fn -.->|"identificadores com falha"| fila
+    fila -->|"3 recebimentos sem sucesso"| dlq["DLQ"]
+    dlq -.->|"mensagem visível"| alarme["Alarme previsto no SAM"]
 ```
 
-**Texto alternativo:** a importação do catálogo grava a foto no bucket de originais; o evento de criação vai para a fila; a função lê a fila em lotes e grava a miniatura no bucket de miniaturas; uma mensagem que falha três vezes vai para a DLQ, que tem um alarme.
+**Texto alternativo:** a criação de uma foto em `produtos/` envia um evento para a fila. A função grava as miniaturas em outro bucket. Em um lote misto, somente mensagens com falha voltam para processamento. Após três recebimentos sem sucesso, a fila encaminha a mensagem para a DLQ. O alarme está definido no template SAM e não foi acionado na AWS.
 
 *Figura 1 — Fluxo da POC 3. Fonte: projeto Loja Aurora.*
 

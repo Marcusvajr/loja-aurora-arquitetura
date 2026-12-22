@@ -60,9 +60,9 @@ flowchart LR
     atendimento -->|"consulta e corrige pedidos"| backend
     logistica -->|"separa, embala e expede"| backend
     marketplace -->|"publica ofertas e envia pedidos"| backend
-    backend -->|"autoriza e estorna pagamentos"| pagamento
+    backend -->|"autoriza, captura e estorna"| pagamento
     backend -->|"cota frete e solicita coleta"| transportadora
-    backend -->|"emite nota fiscal"| nfe
+    backend -->|"solicita emissão ou cancelamento"| nfe
     backend -.->|"e-mail e push"| cliente
 ```
 
@@ -144,9 +144,9 @@ O enunciado pede quatro cenários. Os outros três incidentes também viram cen�
 
 | Cenário | Incidente | Medida resumida | Detalhado na |
 | --- | --- | --- | --- |
-| C5 · Efeito único | I2 | Mesma `Idempotency-Key` repetida 10 vezes gera 1 pedido e 1 autorização | Partes 3 e 4, POC 1 e ensaio integrado |
+| C5 · Efeito único | I2 | Mesma `Idempotency-Key` repetida 10 vezes gera 1 pedido e 1 autorização | A POC 1 testa dez criações concorrentes. O ensaio integrado mede a autorização com dois cliques. Falta repetir as dez chamadas de ponta a ponta |
 | C6 · Falha externa | I4 | Com a transportadora fora do ar por 40 minutos, 100% das compras elegíveis continuam sendo aceitas e a cotação usa tabela de contingência | Partes 3 e 4, exercício de contingência proposto |
-| C7 · Rastreabilidade | I6 | O atendimento localiza em qual serviço um pedido falhou em até 5 minutos, a partir do número do pedido | Parte 5 e POC 1 |
+| C7 · Rastreabilidade | I6 | O atendimento localiza em qual serviço um pedido falhou em até 5 minutos, a partir do número do pedido | A POC 1 mostra correlação nos logs. Falta cronometrar a investigação com a equipe de atendimento |
 
 **O que já foi exercitado.** A [POC 1](../poc/1-api-de-pedidos/evidencia.md) cobre a tentativa de renomear um campo e o clique repetido. A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) testa a disputa pelo último item em memória e o percurso integrado de dois cliques até uma nota. A latência de pico, os cinco segundos para refletir o saldo, o prazo de mudança e os tempos de suporte e contingência ainda precisam de medição.
 

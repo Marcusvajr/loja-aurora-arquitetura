@@ -8,36 +8,48 @@ Decisões relacionadas: [Parte 4](../../docs/4-servicos-e-dados.md), [Parte 6](.
 
 ```mermaid
 sequenceDiagram
-    accTitle: Sequência do fechamento simulado
-    accDescr: O orquestrador reserva o estoque e solicita autorização. O evento confirmado alimenta a fila fiscal e a inbox evita notas duplicadas.
-    participant API as API de Pedidos
-    participant SAGA as Orquestrador
-    participant EST as Estoque
-    participant PAG as Provedor de pagamento
-    participant DB as Banco de Pedidos (outbox)
-    participant REL as Relay do outbox
-    participant SNS as Tópico pedido-confirmado.v1
-    participant NF as Consumidor fiscal
-    API->>SAGA: pedido recebido
-    SAGA->>EST: reservar itens
-    SAGA->>PAG: autorizar (prazo 0,5 s, 3 tentativas, disjuntor)
-    alt autorizado
-        SAGA->>DB: situacao=confirmado + evento no outbox (mesma transação)
-        REL->>DB: lê pendentes
-        REL->>SNS: publica PedidoConfirmado.v1
-        SNS-->>NF: fila SQS do fiscal (DLQ após 3 recebimentos)
-        NF->>NF: inbox por evento_id + emite NF (mesma transação)
-    else prazo expirado sem confirmação
-        SAGA->>DB: requer_intervencao (manter reserva)
-    else recusado ou indisponibilidade conhecida
-        SAGA->>EST: liberar itens (compensação)
-        SAGA->>DB: situacao=cancelado
+    accTitle: Decisões da SAGA após a reserva de estoque
+    accDescr: O orquestrador confirma o pedido e grava o evento juntos. Uma autorização incerta mantém a reserva. Se a gravação falhar, o estorno vem antes da liberação.
+    participant S as Pedidos
+    participant E as Estoque
+    participant P as Pagamento
+    participant B as Banco e outbox
+    S->>E: Reservar itens
+    E-->>S: Reserva confirmada
+    S->>P: Autorizar pelo pedido
+    alt Autorização confirmada
+        S->>B: Gravar pedido e evento na mesma transação
+        alt Gravação concluída
+            B-->>S: Confirmado e evento pendente de publicação
+        else Transação revertida
+            S->>P: Estornar autorização
+            alt Estorno confirmado
+                S->>E: Liberar reserva
+            else Estorno sem confirmação
+                S->>B: requer_intervencao, manter reserva
+            end
+        end
+    else Resultado ainda desconhecido
+        S->>B: requer_intervencao, manter reserva
+    else Recusa ou falha sem autorização
+        S->>E: Liberar reserva
+    end
+    opt Foi preciso liberar a reserva
+        alt Saldo devolvido
+            S->>B: cancelado
+        else Falha após três tentativas
+            S->>B: requer_intervencao
+        end
     end
 ```
 
-**Texto alternativo:** diagrama de sequência da SAGA. O orquestrador reserva o estoque e pede a autorização do pagamento. Se o pagamento é autorizado, o pedido é confirmado e o evento é gravado no outbox na mesma transação; o relay publica o evento no tópico e o consumidor fiscal emite uma única nota por evento. Uma recusa ou indisponibilidade conhecida libera o estoque. Uma autorização sem resposta mantém a reserva para conciliação.
+**Texto alternativo:** o desenho acompanha um pedido com reserva confirmada. Uma recusa exige a devolução do saldo. Se a confirmação local falhar depois da autorização, a devolução só ocorre após o estorno. Se o resultado do pagamento ou do estorno for incerto, a reserva permanece para conciliação. Uma falha ao liberar o saldo também exige intervenção.
 
-*Figura 1 — Fluxo da POC 2. Fonte: projeto Loja Aurora.*
+*Figura 1 — Fechamento com reserva confirmada na POC 2. Fonte: projeto Loja Aurora.*
+
+Sem saldo, o fluxo termina antes da autorização. Se a reserva ficar sem confirmação, a SAGA registra a pendência. O [diagrama de estados da Parte 4](../../docs/4-servicos-e-dados.md) inclui essas duas saídas.
+
+Após a confirmação, o [publicador do outbox](fechamento/mensageria.py) envia `PedidoConfirmado.v1` ao SNS. Fiscal e Notificações recebem cópias em filas SQS separadas. Se o publicador cair antes de marcar o envio, o evento volta com o mesmo `evento_id`. O [ensaio integrado](evidencia.md) mostra duas publicações, uma nota e um aviso.
 
 ## Estrutura
 

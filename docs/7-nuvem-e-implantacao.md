@@ -26,38 +26,31 @@ A decisão de usar ECS com Fargate e Lambda, em vez de Kubernetes ou máquinas v
 
 ```mermaid
 flowchart TB
-    accTitle: Implantação em três zonas
-    accDescr: Duas zonas recebem a carga regular, a terceira amplia a capacidade e uma segunda região é prevista para recuperação.
-    usuarios["Site e aplicativo"] --> cf["CloudFront (CDN)"]
-    cf --> alb["ALB da web"]
-    parceiros["Marketplace e coletores"] --> mtls["Entrada mTLS do gateway"]
-    mtls --> t1
-    mtls --> t2
-    subgraph regiao["Região sa-east-1"]
-        alb
-        subgraph az1["Zona A"]
-            t1["Tarefas Fargate (1 réplica de cada serviço)"]
-            db1[("RDS principal")]
-        end
-        subgraph az2["Zona B"]
-            t2["Tarefas Fargate (1 réplica de cada serviço)"]
-            db2[("RDS em espera")]
-        end
-        subgraph az3["Zona C"]
-            t3["Tarefas extras no pico"]
-        end
-        gerenciados["SNS · SQS · Lambda · ElastiCache · OpenSearch (multi-zona pelo provedor)"]
+    accTitle: Entrada e distribuição das tarefas em São Paulo
+    accDescr: As duas entradas distribuem tráfego a réplicas do gateway. As tarefas usam o banco ativo de cada serviço. O banco em espera recebe a replicação.
+    web["Site e aplicativo"] --> cf["CloudFront"]
+    suporte["Atendimento interno"] --> alb
+    cf --> alb["ALB web"]
+    cad["Marketplace e coletores"] --> par["Entrada com mTLS"]
+    subgraph regiao["São Paulo · sa-east-1"]
+        alb --> gw["Réplicas do gateway em zonas distintas"]
+        par --> gw
+        gw --> a["Zona A · tarefas regulares"]
+        gw --> b["Zona B · tarefas regulares"]
+        gw --> c["Zona C · expansão no pico"]
+        a --> db[("Zona A · RDS ativo")]
+        b --> db
+        c --> db
+        db -.->|"replicação síncrona"| espera[("Zona B · RDS em espera")]
     end
-    alb --> t1
-    alb --> t2
-    alb --> t3
-    db1 -. replicação síncrona .-> db2
-    regiao -. cópia sujeita a validação .-> dr[("Região us-east-1 · só backups")]
+    db -.->|"backup criptografado proposto"| dr[("us-east-1 · recuperação")]
 ```
 
 *Figura 1 — Implantação em uma região com três zonas. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** o tráfego web entra pela CDN e chega ao balanceador da região de São Paulo. Cada serviço tem uma réplica na zona A e outra na zona B, e no pico ganha réplicas extras, inclusive na zona C. O banco principal fica na zona A e replica de forma síncrona para um banco em espera na zona B, que assume se a zona A cair. SNS, SQS e Lambda são gerenciados. A equipe configura redundância entre zonas para Redis e OpenSearch. Uma cópia dos *backups* vai para outra região, usada só em desastre.
+**Leitura textual da figura:** site e aplicativo passam pela CDN. O atendimento acessa o gateway pelo balanceador web com autenticação corporativa. Parceiros e coletores usam a entrada com certificado. O gateway encaminha as chamadas para tarefas saudáveis. As zonas A e B atendem a carga regular, e a zona C permite expansão. O par RDS representa o banco de um serviço. Em caso de falha, a instância em espera assume após a troca. A cópia para outra região depende de avaliação prévia e teste de restauração.
+
+**Escopo do desenho.** O gateway também roda no Fargate. Cada serviço acessa apenas a própria base. A figura mostra um par de instâncias como exemplo e omite as filas, as funções e os caches. A redundância de Redis e OpenSearch depende da configuração escolhida.
 
 ## 7.3 Doze fatores
 

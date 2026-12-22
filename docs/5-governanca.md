@@ -40,7 +40,7 @@ A regra é simples: o gateway aplica o que é igual para todos e não depende do
 | --- | --- | --- | --- |
 | Token válido (identidade) | Sim | | |
 | Escopo da operação | Sim | | |
-| "Este pedido é deste cliente?" | | | Sim (Pedidos compara o `sub` do token com o dono do pedido) |
+| "Este pedido é deste cliente?" | | | Pedidos compara a identidade repassada pelo gateway com o titular e verifica a permissão de atendimento |
 | Limite de tráfego | Sim | | |
 | Correlação (`X-Correlation-ID`) | Cria, se não vier | Propaga | Propaga e registra |
 | `Idempotency-Key` | Repassa sem alterar | Repassa | Valida o cabeçalho e garante o efeito único por conta |
@@ -53,22 +53,24 @@ Colocar a regra "este pedido é deste cliente" no gateway exigiria que o gateway
 ## 5.5 Gateway e *backend for frontend*
 
 ```mermaid
-flowchart LR
-    accTitle: Gateway e interfaces dos canais
-    accDescr: O gateway aplica políticas comuns, encaminha site e app aos respectivos BFFs e dá acesso ao marketplace pela API pública.
-    site["Site"] --> gw
+flowchart TB
+    accTitle: Rotas do gateway por canal
+    accDescr: Site e atendimento usam o BFF Web. O aplicativo usa o BFF Móvel. Marketplace e coletores chegam por mTLS e seguem diretamente para as APIs autorizadas.
+    web["Site e atendimento"] --> gw["Gateway Kong"]
     app["Aplicativo"] --> gw
-    mkt["Marketplace"] --> gw
-    gw["Gateway Kong · identidade · escopo · limite · correlação"] --> bffw["BFF Web"]
-    gw --> bffm["BFF Móvel"]
-    gw --> api["APIs públicas · Vitrine e Pedidos"]
-    bffw --> api
-    bffm --> api
+    mkt["Marketplace"] -->|"mTLS"| gw
+    cd["Coletores do CD"] -->|"mTLS"| gw
+    gw -->|"site e atendimento"| bw["BFF Web"]
+    gw -->|"app"| bm["BFF Móvel"]
+    gw -->|"marketplace"| api["Vitrine e Pedidos"]
+    gw -->|"coletores"| est["Estoque"]
+    bw --> api
+    bm --> api
 ```
 
 *Figura 1 — Gateway e BFFs. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** todo tráfego externo passa pelo gateway, que aplica identidade, escopo, limite e correlação. O site vai para o BFF Web e o aplicativo para o BFF Móvel. Os BFFs juntam dados de Vitrine e Pedidos no formato de cada tela. O marketplace não tem BFF: ele usa a API pública com o contrato do `openapi.yaml`.
+**Leitura textual da figura:** o gateway valida identidade e escopo, aplica a cota e propaga a correlação. Site e atendimento usam o BFF Web com permissões distintas. O aplicativo usa o BFF Móvel. O marketplace acessa Vitrine e Pedidos sem BFF. Os coletores enviam movimentações a Estoque. O certificado de cliente identifica o parceiro ou dispositivo. Cada serviço ainda verifica se a operação é permitida sobre o recurso solicitado.
 
 - **Gateway:** Kong em modo declarativo. Toda a configuração está num arquivo versionado no Git (`kong.yml`) e é aplicada pela esteira. Ninguém altera o gateway pela interface. A POC 1 aplica as políticas em Python. O `kong.yml` é um exemplo parcial com contador local. Ele não configura os certificados, o contador em Redis nem a verificação completa de escopo por operação.
 - **BFF Móvel:** existe por causa do I5. O aplicativo envia `X-App-Version`, e o BFF entrega cada versão no formato que ela entende. O BFF não tem regra de negócio.
@@ -94,14 +96,14 @@ spec:
   lifecycle: production
   owner: time-pedidos
   providesApis: [api-pedidos-v1]
-  consumesApis: [api-estoque-v1, api-pagamentos-v1]
-  dependsOn: [resource:postgres-pedidos, resource:topico-pedido-confirmado-v1]
+  consumesApis: [api-vitrine-v1, api-estoque-v1, api-pagamentos-v1]
+  dependsOn: [resource:postgres-pedidos, resource:topico-pedidos]
 ```
 
 | Regra | Verificação |
 | --- | --- |
 | Todo serviço tem dono, plantão e SLO declarados | A esteira falha se o `catalog-info.yaml` não tiver esses campos |
-| APIs e eventos usam versão semântica; a versão maior aparece no caminho (`/v1`) ou no nome do tópico (`.v1`) | oasdiff para OpenAPI e comparação do esquema do evento na esteira |
+| APIs e eventos usam versão semântica; a versão maior aparece no caminho (`/v1`) ou no nome do evento (`.v1`) | oasdiff para OpenAPI e comparação do esquema do evento na esteira |
 | Código sem uso é removido, não desligado por *flag* | Revisão trimestral das *feature flags*; *flag* com mais de 90 dias gera alerta |
 | A mesma versão roda em todas as réplicas | A implantação é feita pela esteira com imagem imutável; a esteira confere a versão de todas as réplicas no fim |
 

@@ -18,13 +18,13 @@ Cada contexto tem um modelo e um vocabulário próprios. A mesma palavra pode si
 
 ## 4.2 Da estrutura modular para os serviços
 
-O [ADR-001](../adr/ADR-001-estilo-inicial.md) começou com um monólito modular e definiu quando revisar. A análise das forças mostra três motivos, entre incidentes observados e hipóteses de carga para separar algumas partes, e nenhum motivo para separar todas:
+O [ADR-001](../adr/ADR-001-estilo-inicial.md) propõe um monólito modular para a primeira etapa. Três fatores orientam a separação gradual dos serviços.
 
 1. **Escala muito diferente.** Pela hipótese de C1, o catálogo receberia 60 mil visualizações por minuto, contra 120 pedidos por minuto (Parte 1, C1). Escalar tudo junto para atender o catálogo desperdiça recursos e mantém o risco de disputa do I1.
 2. **Falha isolada.** O incidente I4 mostrou que um problema numa integração externa parou a compra. A Entrega e o Fiscal precisam poder ficar lentos ou fora do ar sem derrubar o fechamento.
 3. **Consistência forte só onde precisa.** A reserva de estoque precisa de consistência forte (C2). A vitrine pode mostrar um saldo com alguns segundos de atraso.
 
-A decisão é ter **cinco serviços de negócio**, mais próximas de macrosserviços do que de microsserviços. Ela está no [ADR-003](../adr/ADR-003-decomposicao-em-servicos.md), que substitui o ADR-001 na parte de implantação.
+A arquitetura de destino reúne os nove contextos em **cinco serviços de negócio** após a migração de Clientes. Ela está no [ADR-003](../adr/ADR-003-decomposicao-em-servicos.md), que substitui o ADR-001 na parte de implantação.
 
 | Unidade | Contextos que reúne | Time dono | Por que fica separada |
 | --- | --- | --- | --- |
@@ -40,56 +40,40 @@ O cadastro de Clientes fica no legado até a última fase. Depois, passa a ser u
 
 ```mermaid
 flowchart TB
-    accTitle: Serviços e dados da Loja Aurora
-    accDescr: Pedidos valida o preço com a Vitrine, reserva no Estoque, solicita autorização a Pagamentos e avisa o Pós-venda por evento.
-    canais["Site e aplicativo"] --> cdn["CDN"]
-    parceiro["Marketplace"] --> gw
-    coletores["Coletores do CD"] --> gw
-    gw -->|"movimentação do CD"| est
-    cdn --> gw["Gateway (Kong)"]
-    gw --> bffw["BFF Web"]
-    gw --> bffm["BFF Móvel"]
-    gw --> vit
-    gw --> ped
-    bffw --> vit
-    bffw --> ped
-    bffm --> vit
-    bffm --> ped
-
-    subgraph aurora["Backend Loja Aurora"]
-        vit["Vitrine (catálogo, carrinho, importação)"]
-        ped["Pedidos (API + orquestrador SAGA)"]
-        est["Estoque"]
-        pag["Pagamentos"]
-        pos["Pós-venda (entrega, fiscal, notificações)"]
-        topico[["Tópicos de eventos (SNS + SQS)"]]
-        dbv[("OpenSearch, PostgreSQL e Redis")]
-        dbp[("PostgreSQL de Pedidos com outbox")]
-        dbe[("PostgreSQL Estoque")]
-        dbpag[("PostgreSQL Pagamentos")]
-        dbpos[("PostgreSQL Pós-venda")]
-    end
-
-    ped -->|"validar preço"| vit
-    ped -->|"HTTP: reservar / liberar"| est
-    ped -->|"HTTP: autorizar / estornar"| pag
-    ped -->|"PedidoConfirmado"| topico
-    est -->|"EstoqueAlterado"| topico
-    topico --> pos
-    topico --> vit
-    vit --- dbv
-    ped --- dbp
-    est --- dbe
-    pag --- dbpag
-    pos --- dbpos
-    pag --> provedor["Provedor de pagamento"]
+    accTitle: Cinco serviços de negócio e seus dados
+    accDescr: Vitrine atende as consultas. Pedidos confere preços, reserva no Estoque e solicita autorização a Pagamentos. Cada serviço controla seus dados.
+    canais["Canais de venda, atendimento e coletores"] --> gw["Gateway Kong"]
+    gw -->|"site e atendimento"| web["BFF Web"]
+    gw -->|"aplicativo"| app["BFF Móvel"]
+    web --> vit["Vitrine"]
+    web --> ped["Pedidos · SAGA"]
+    app --> vit
+    app --> ped
+    gw -->|"marketplace"| vit
+    gw -->|"marketplace"| ped
+    gw -->|"movimentos do CD"| est["Estoque"]
+    ped -->|"conferir preço"| vit
+    ped -->|"reservar ou liberar"| est
+    ped -->|"autorizar ou estornar"| pag["Pagamentos"]
+    pag --> prov["Provedor de pagamento"]
+    ped -.->|"confirmação ou cancelamento"| broker[["SNS e SQS"]]
+    est -.->|"saldo por SKU"| broker
+    broker -.->|"atualizar saldo"| vit
+    broker -.->|"eventos de pedido"| pos["Pós-venda"]
+    pos -.->|"nota, despacho e entrega"| broker
+    broker -.->|"despacho e entrega"| ped
     pos --> transp["Transportadora"]
-    pos --> nfe["Emissor de NF-e"]
+    pos --> nfe["Emissor fiscal"]
+    vit --- dbv[("PostgreSQL, Redis e OpenSearch")]
+    ped --- dbp[("PostgreSQL de Pedidos e outbox")]
+    est --- dbe[("PostgreSQL de Estoque")]
+    pag --- dbpag[("PostgreSQL de Pagamentos")]
+    pos --- dbpos[("PostgreSQL de Pós-venda")]
 ```
 
 *Figura 1 — Contêineres do backend da Loja Aurora. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** a CDN armazena o conteúdo público do catálogo. Parceiros e coletores chegam ao gateway pelo canal com mTLS. O gateway manda o site para o BFF Web, o aplicativo para o BFF Móvel, o marketplace para Vitrine e Pedidos e os coletores para Estoque. No fechamento, Pedidos coordena as chamadas síncronas: confere a cotação com a Vitrine, pede reserva e liberação ao Estoque e autorização e estorno a Pagamentos. Quando o pedido é confirmado, Pedidos publica o evento no tópico. O Estoque publica um evento quando o saldo muda. O Pós-venda consome os eventos de pedido, e a Vitrine consome os de estoque para atualizar a disponibilidade exibida. Cada serviço tem o próprio banco. Só Pagamentos e Pós-venda falam com sistemas externos.
+**Leitura textual da figura:** o gateway encaminha os canais pelas rotas da [Parte 5](5-governanca.md). Cada serviço acessa apenas seus próprios dados. As setas contínuas mostram chamadas diretas. Pedidos consulta o preço na Vitrine, solicita reserva em Estoque e delega a autorização a Pagamentos. As setas tracejadas mostram eventos. A Vitrine recebe alterações de saldo. O Pós-venda recebe confirmações e cancelamentos, trata nota e entrega e comunica o andamento a Pedidos. A [Parte 6](6-eventos.md) detalha os consumidores.
 
 ## 4.3 Dono de cada dado e persistência
 
@@ -129,12 +113,12 @@ stateDiagram-v2
     recebido --> cancelado: sem estoque
     recebido --> requer_intervencao: reserva sem confirmação
     estoque_reservado --> autorizado: pagamento autorizado
-    estoque_reservado --> requer_intervencao: resultado desconhecido
+    estoque_reservado --> requer_intervencao: pagamento sem confirmação
     autorizado --> confirmado: transação com outbox concluída
     autorizado --> estornando: gravação revertida
     estornando --> compensando: estorno concluído
     estornando --> requer_intervencao: estorno pendente
-    estoque_reservado --> compensando: pagamento recusado ou indisponível
+    estoque_reservado --> compensando: recusa ou falha sem autorização
     compensando --> cancelado: estoque liberado
     compensando --> requer_intervencao: liberação falhou após 3 tentativas
     confirmado --> [*]
@@ -146,7 +130,7 @@ stateDiagram-v2
 
 *Figura 2 — Estados do pedido na SAGA de fechamento. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** o pedido começa em `recebido`. Se faltar saldo, o fluxo termina antes do pagamento. Se a reserva ficar sem resposta, o atendimento precisa verificar o estoque. Com a reserva confirmada, a SAGA solicita a autorização e só confirma a venda quando consegue gravar o pedido e o evento juntos. Uma recusa exige liberar o estoque. Se a gravação falhar após a autorização, o estorno deve ocorrer antes dessa liberação.
+**Leitura textual da figura:** o pedido começa em `recebido`. Se faltar saldo, o fluxo termina antes do pagamento. Se a reserva ficar sem resposta, o atendimento precisa verificar o estoque. Com a reserva confirmada, a SAGA solicita a autorização e só confirma a venda quando consegue gravar o pedido e o evento juntos. Uma recusa exige liberar o estoque. Se a gravação falhar após a autorização, o estorno deve ocorrer antes dessa liberação. Uma reserva ou autorização incerta, um estorno pendente ou uma falha ao devolver o saldo levam a `requer_intervencao`. As saídas desse estado representam a conciliação proposta para a operação. A POC 2 registra a pendência e encerra a execução nesse ponto.
 
 ### Como interpretar as pendências no atendimento
 
