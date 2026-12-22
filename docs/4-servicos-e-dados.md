@@ -103,15 +103,17 @@ Reservar estoque, autorizar o pagamento e confirmar o pedido acontecem em servi�
 | 2. Autorizar pagamento | Pagamentos | Estornar a autorização (se o passo 3 falhar) |
 | 3. Confirmar pedido e gravar `PedidoConfirmado` no outbox | Pedidos | Não tem: é o passo final |
 
+**Conferência antes do passo 1.** Pedidos confere preço e frete com a Vitrine antes de reservar. É uma leitura, sem compensação. Se houver divergência, ou se a Vitrine não responder após as tentativas, o pedido termina em `cancelado`, sem reserva nem cobrança, e o cliente recebe o motivo para refazer a compra. A POC 2 começa na reserva e não executa essa conferência.
+
 **Orquestração ou coreografia:** a SAGA é **orquestrada** pelo serviço de Pedidos. Com só três passos e uma ordem fixa, a coreografia espalharia a lógica entre os serviços e dificultaria responder "onde este pedido parou?", que foi o incidente I6. O orquestrador grava cada passo, e o atendimento consulta esse histórico.
 
 ```mermaid
 stateDiagram-v2
     accTitle: Estados do fechamento do pedido
-    accDescr: A confirmação depende da reserva, da autorização e da gravação local. Falhas levam a cancelamento, estorno ou intervenção.
+    accDescr: A confirmação depende da conferência de preço, da reserva, da autorização e da gravação local. Falhas levam a cancelamento, estorno ou intervenção.
     [*] --> recebido
     recebido --> estoque_reservado: reserva ok
-    recebido --> cancelado: sem estoque
+    recebido --> cancelado: preço divergente ou sem estoque
     recebido --> requer_intervencao: reserva sem confirmação
     estoque_reservado --> autorizado: pagamento autorizado
     estoque_reservado --> requer_intervencao: pagamento sem confirmação
@@ -131,7 +133,7 @@ stateDiagram-v2
 
 *Figura 2 — Estados do pedido na SAGA de fechamento. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** o pedido começa em `recebido`. Se faltar saldo, o fluxo termina antes do pagamento. Se a reserva ficar sem resposta, o atendimento precisa verificar o estoque. Com a reserva confirmada, a SAGA solicita a autorização e só confirma a venda quando consegue gravar o pedido e o evento juntos. Uma recusa exige liberar o estoque. Se a gravação falhar após a autorização, o estorno deve ocorrer antes dessa liberação. Uma reserva ou autorização incerta, um estorno pendente ou uma falha ao devolver o saldo levam a `requer_intervencao`. As saídas desse estado representam a conciliação proposta para a operação. A POC 2 registra a pendência e encerra a execução nesse ponto.
+**Leitura textual da figura:** o pedido começa em `recebido`. Se o preço não conferir ou faltar saldo, o fluxo termina antes do pagamento. Se a reserva ficar sem resposta, o atendimento precisa verificar o estoque. Com a reserva confirmada, a SAGA solicita a autorização e só confirma a venda quando consegue gravar o pedido e o evento juntos. Uma recusa exige liberar o estoque. Se a gravação falhar após a autorização, o estorno deve ocorrer antes dessa liberação. Uma reserva ou autorização incerta, um estorno pendente ou uma falha ao devolver o saldo levam a `requer_intervencao`. As saídas desse estado representam a conciliação proposta para a operação. A POC 2 registra a pendência e encerra a execução nesse ponto.
 
 ### Como interpretar as pendências no atendimento
 
@@ -139,6 +141,7 @@ A [SAGA da POC 2](../poc/2-fechamento-de-pedido/fechamento/saga.py) registra uma
 
 | Motivo registrado | Situação | O que verificar antes de prosseguir |
 | --- | --- | --- |
+| `PRECO_DIVERGENTE` ou `PRECO_NAO_CONFIRMADO` (proposta, fora da POC 2) | `cancelado` | Não há reserva nem cobrança. Orientar o cliente a atualizar o carrinho e comprar de novo com outra chave. |
 | `RESERVA_INDETERMINADA` | `requer_intervencao` | A resposta do Estoque não chegou após as tentativas. Consultar a reserva pelo `pedido_id` antes de liberar o saldo. A SAGA ainda não chamou o pagamento. |
 | `PAGAMENTO_INDETERMINADO` | `requer_intervencao` | O provedor pode ter autorizado a operação após o prazo. Manter a reserva e consultar o provedor com a mesma referência. Se a autorização e a reserva forem válidas, retomar a confirmação. |
 | `ESTORNO_PENDENTE` | `requer_intervencao` | A gravação falhou depois da autorização e o estorno ficou sem confirmação. Manter a reserva até conciliar a operação com o provedor. |
@@ -157,6 +160,7 @@ Toda chamada síncrona tem prazo. Sem prazo, uma dependência lenta prende as co
 | Chamada | Prazo | Nova tentativa | Disjuntor | Se falhar |
 | --- | --- | --- | --- | --- |
 | Gateway → Pedidos | 2 s | O gateway não repete. O cliente mantém a chave ao repetir o POST | Não | `502` em falha de comunicação ou `504` se o prazo esgotar |
+| Pedidos → Vitrine (conferir preço e frete) | 500 ms | 3 tentativas com intervalos de 50 e 100 ms | Sim | Cancelar antes da reserva |
 | Pedidos → Estoque (reservar) | 500 ms | 3 tentativas com intervalos de 50 e 100 ms | Sim | Sem saldo, cancelar. Sem resposta, conciliar a reserva |
 | Pedidos → Pagamentos (autorizar) | 3 s (na POC, 0,5 s) | 3 tentativas com o mesmo `pedido_id` | Sim, abre com 5 falhas seguidas ou 50% em 20 chamadas | Recusa libera o estoque. Resultado incerto mantém a reserva |
 | Pedidos → Estoque (liberar) | 500 ms | 3 vezes | Não | Pedido em `requer_intervencao` |

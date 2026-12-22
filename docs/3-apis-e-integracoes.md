@@ -65,7 +65,7 @@ Decisões do contrato:
 | 503 | `SERVICO_INDISPONIVEL` | API | Dependência obrigatória fora do ar | Repetir com a mesma chave, com espera exponencial |
 | 504 | `UPSTREAM_INDISPONIVEL` | Gateway | O gateway não obteve resposta da API no prazo de 2 s | No POST, reenviar o mesmo corpo com a mesma chave. No GET, consultar o mesmo pedido |
 
-A POC 1 usa o identificador autenticado para verificar a titularidade. Simula o valor do item informado no corpo. Em produção, antes da reserva, Pedidos confere a cotação da Vitrine e interrompe o fechamento se houver divergência. O `503` está previsto para a indisponibilidade de uma dependência obrigatória e não é simulado nesta API.
+A POC 1 usa o identificador autenticado para verificar a titularidade. Simula o valor do item informado no corpo. Em produção, antes da reserva, Pedidos confere preço e frete com a Vitrine e cancela o pedido se houver divergência ([Parte 4](4-servicos-e-dados.md)). O `503` está previsto para a indisponibilidade de uma dependência obrigatória e não é simulado nesta API.
 
 Regra geral: erros `4xx` não são repetidos, exceto `401` (depois de renovar o token) e `429` (depois do `Retry-After`). O gateway faz uma única tentativa por requisição. Se o cliente receber `502` ou `504`, a falha pode ter ocorrido depois da gravação. A consulta por GET não exige chave de idempotência.
 
