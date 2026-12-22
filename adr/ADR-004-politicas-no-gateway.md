@@ -18,12 +18,12 @@ Site, aplicativo, marketplace, atendimento e coletores do CD acessam serviços c
 
 ## Alternativas
 
-| Alternativa | Uniformidade | Rastreabilidade da alteração | Custo operacional |
-| --- | --- | --- | --- |
-| Código de cada serviço | Cada time pode implementar uma regra de escopo de maneira diferente. | A investigação precisa comparar versões em vários repositórios. | Cada serviço testa e atualiza os mesmos controles de acesso. |
-| Gateway manual | Centraliza regras, mas uma alteração isolada pode deixar réplicas divergentes. | A equipe depende do registro de auditoria para reconstruir a alteração. | A configuração inicial é rápida. A recuperação exige conferir a configuração ativa. |
-| Gateway declarativo | A esteira compara a versão de cada réplica com a configuração aprovada. | O commit liga a regra ao histórico de revisão e implantação. | Cada mudança exige teste e plano de reversão, pois uma regra incorreta afeta vários canais. |
-| Service mesh | Os proxies aplicam políticas internas. Os canais externos ainda precisam do gateway. | A análise precisa relacionar regras do plano de controle e versões aplicadas pelos proxies. | A equipe precisa operar e atualizar os proxies e o plano de controle. |
+| Alternativa | Uniformidade | Rastreabilidade da alteração | Custo operacional | Segurança | Autonomia dos times |
+| --- | --- | --- | --- | --- | --- |
+| Código de cada serviço | Cada time pode implementar uma regra de escopo de maneira diferente. | A investigação precisa comparar versões em vários repositórios. | Cada serviço testa e atualiza os mesmos controles de acesso. | Um serviço pode ser publicado sem validar o token. | Cada time decide sozinho, sem garantia de regra comum. |
+| Gateway manual | Centraliza regras, mas uma alteração isolada pode deixar réplicas divergentes. | A equipe depende do registro de auditoria para reconstruir a alteração. | A configuração inicial é rápida. A recuperação exige conferir a configuração ativa. | A validação é única na borda, mas uma alteração manual pode abrir uma rota. | Os times dependem de quem tem acesso ao painel. |
+| Gateway declarativo | A esteira compara a versão de cada réplica com a configuração aprovada. | O commit liga a regra ao histórico de revisão e implantação. | Cada mudança exige teste e plano de reversão, pois uma regra incorreta afeta vários canais. | A validação é única na borda, e a revisão mostra cada rota sem política. | Qualquer time propõe a mudança por *pull request*. O time dono do gateway revisa. |
+| Service mesh | Os proxies aplicam políticas internas. Os canais externos ainda precisam do gateway. | A análise precisa relacionar regras do plano de controle e versões aplicadas pelos proxies. | A equipe precisa operar e atualizar os proxies e o plano de controle. | O mTLS cobre o tráfego interno. O token do cliente ainda é validado na borda. | Os times dependem de quem opera o plano de controle. |
 
 Concentrar a política no gateway facilita descobrir qual regra estava ativa durante um incidente. O risco de uma configuração atingir todos os canais torna a reversão tão importante quanto a publicação.
 

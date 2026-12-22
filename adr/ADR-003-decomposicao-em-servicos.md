@@ -18,12 +18,12 @@ O ADR-001 começou com um monólito modular e definiu gatilhos para revisar. A P
 
 ## Alternativas
 
-| Alternativa | Pico de leitura | Falha externa | Operação e consistência |
-| --- | --- | --- | --- |
-| Monólito modular | Para ampliar o catálogo, a equipe replica também os módulos de fechamento. | Uma chamada lenta pode consumir recursos do mesmo processo que recebe pedidos. | As transações locais simplificam a reserva. Uma implantação afeta todos os módulos. |
-| Nove serviços | Cada capacidade pode escalar conforme sua demanda. | O isolamento por domínio reduz o impacto de falhas, desde que as chamadas tenham prazo. | Mais integrações exigem rastreamento e compensações entre serviços. |
-| Cinco serviços | A Vitrine ganha réplicas sem aumentar as instâncias de Pagamentos. | As filas permitem que o Pós-venda espere a recuperação da transportadora. | Estoque decide a reserva localmente. Pedidos coordena as compensações por SAGA. |
-| Leitura e escrita | A consulta do catálogo usa uma projeção que pode escalar separadamente. | Uma integração externa ainda pode bloquear todas as operações de escrita. | Duas implantações reduzem o trabalho operacional, mas a equipe precisa acompanhar o atraso das projeções. |
+| Alternativa | Pico de leitura | Falha externa | Operação e consistência | Implantação por time |
+| --- | --- | --- | --- | --- |
+| Monólito modular | Para ampliar o catálogo, a equipe replica também os módulos de fechamento. | Uma chamada lenta pode consumir recursos do mesmo processo que recebe pedidos. | As transações locais simplificam a reserva. Uma implantação afeta todos os módulos. | Os três times dependem da mesma publicação. |
+| Nove serviços | Cada capacidade pode escalar conforme sua demanda. | O isolamento por domínio reduz o impacto de falhas, desde que as chamadas tenham prazo. | Mais integrações exigem rastreamento e compensações entre serviços. | Cada capacidade é publicada sozinha, com nove esteiras para três times. |
+| Cinco serviços | A Vitrine ganha réplicas sem aumentar as instâncias de Pagamentos. | As filas permitem que o Pós-venda espere a recuperação da transportadora. | Estoque decide a reserva localmente. Pedidos coordena as compensações por SAGA. | Cada time publica os próprios serviços se os contratos forem compatíveis. |
+| Leitura e escrita | A consulta do catálogo usa uma projeção que pode escalar separadamente. | Uma integração externa ainda pode bloquear todas as operações de escrita. | Duas implantações reduzem o trabalho operacional, mas a equipe precisa acompanhar o atraso das projeções. | Os times de Pedidos e de Operações ainda dividem a implantação de escrita. |
 
 O ganho de separar Vitrine e Pós-venda justifica coordenar o fechamento entre serviços. Dividir também Fiscal, Entrega e Notificações só se justifica quando precisarem de ritmos de implantação ou escala próprios.
 

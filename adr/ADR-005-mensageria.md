@@ -18,12 +18,12 @@ Depois que o pedido é confirmado, Fiscal, Notificações e Entrega precisam rea
 
 ## Alternativas
 
-| Alternativa | Independência dos consumidores | Ordem e repetição | Operação |
-| --- | --- | --- | --- |
-| Kafka | Cada grupo acompanha sua posição de leitura sem bloquear os demais. | A partição preserva a ordem por chave e permite releitura durante a retenção. | A equipe dimensiona partições e monitora retenção e atraso de leitura. |
-| RabbitMQ | Uma fila por assinatura separa o ritmo do Fiscal e das Notificações. | Concorrência e reentregas exigem cuidado para preservar a sequência por pedido. | Mesmo com serviço gerenciado, é preciso dimensionar o broker e acompanhar as filas. |
-| SNS e SQS | Cada assinatura recebe uma cópia em sua fila, com tentativas e DLQ próprias. | Na proposta, FIFO agrupa por pedido. A inbox evita repetir efeitos na reentrega. | A equipe administra permissões, retenção e alarmes, sem manter os servidores do broker. |
-| HTTP direto | O fechamento fica exposto à demora de cada sistema chamado. | A aplicação precisa guardar o que já entregou e controlar a ordem das tentativas. | Dispensa o broker, mas transfere a recuperação das chamadas para Pedidos. |
+| Alternativa | Independência dos consumidores | Ordem e repetição | Operação | Custo |
+| --- | --- | --- | --- | --- |
+| Kafka | Cada grupo acompanha sua posição de leitura sem bloquear os demais. | A partição preserva a ordem por chave e permite releitura durante a retenção. | A equipe dimensiona partições e monitora retenção e atraso de leitura. | Na opção provisionada, o cluster é cobrado mesmo com volume baixo. |
+| RabbitMQ | Uma fila por assinatura separa o ritmo do Fiscal e das Notificações. | Concorrência e reentregas exigem cuidado para preservar a sequência por pedido. | Mesmo com serviço gerenciado, é preciso dimensionar o broker e acompanhar as filas. | A instância do broker fica ligada o tempo todo. |
+| SNS e SQS | Cada assinatura recebe uma cópia em sua fila, com tentativas e DLQ próprias. | Na proposta, FIFO agrupa por pedido. A inbox evita repetir efeitos na reentrega. | A equipe administra permissões, retenção e alarmes, sem manter os servidores do broker. | A cobrança segue o uso e inclui as cópias e as operações nas filas. |
+| HTTP direto | O fechamento fica exposto à demora de cada sistema chamado. | A aplicação precisa guardar o que já entregou e controlar a ordem das tentativas. | Dispensa o broker, mas transfere a recuperação das chamadas para Pedidos. | Não há custo de broker. O custo aparece no reenvio que Pedidos passa a manter. |
 
 O Fiscal precisa continuar de onde parou quando o emissor voltar. Uma fila dedicada atende a esse requisito. Se surgir a necessidade de reconstruir meses de histórico, a releitura oferecida por um log ganha peso.
 
