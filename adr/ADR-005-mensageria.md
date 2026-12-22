@@ -18,12 +18,12 @@ Depois que o pedido é confirmado, Fiscal, Notificações e Entrega precisam rea
 
 ## Alternativas
 
-| Alternativa | Independência dos consumidores | Ordem e repetição | Operação |
-| --- | --- | --- | --- |
-| Kafka | Cada grupo acompanha sua posição de leitura sem bloquear os demais. | A partição preserva a ordem por chave e permite releitura durante a retenção. | A equipe dimensiona partições e monitora retenção e atraso de leitura. |
-| RabbitMQ | Uma fila por assinatura separa o ritmo do Fiscal e das Notificações. | Concorrência e reentregas exigem cuidado para preservar a sequência por pedido. | Mesmo com serviço gerenciado, é preciso dimensionar o broker e acompanhar as filas. |
-| SNS e SQS | Cada assinatura recebe uma cópia em sua fila, com tentativas e DLQ próprias. | Na proposta, FIFO agrupa por pedido. A inbox evita repetir efeitos na reentrega. | A equipe administra permissões, retenção e alarmes, sem manter os servidores do broker. |
-| HTTP direto | O fechamento fica exposto à demora de cada sistema chamado. | A aplicação precisa guardar o que já entregou e controlar a ordem das tentativas. | Dispensa o broker, mas transfere a recuperação das chamadas para Pedidos. |
+| Alternativa | Independência dos consumidores | Ordem e repetição | Operação | Custo |
+| --- | --- | --- | --- | --- |
+| Kafka | Cada grupo acompanha sua posição de leitura sem bloquear os demais. | A partição preserva a ordem por chave e permite releitura durante a retenção. | A equipe dimensiona partições e monitora retenção e atraso de leitura. | Na opção provisionada, o cluster é cobrado mesmo com volume baixo. |
+| RabbitMQ | Uma fila por assinatura separa o ritmo do Fiscal e das Notificações. | Concorrência e reentregas exigem cuidado para preservar a sequência por pedido. | Mesmo com serviço gerenciado, é preciso dimensionar o broker e acompanhar as filas. | A instância do broker fica ligada o tempo todo. |
+| SNS e SQS | Cada assinatura recebe uma cópia em sua fila, com tentativas e DLQ próprias. | Na proposta, FIFO agrupa por pedido. A inbox evita repetir efeitos na reentrega. | A equipe administra permissões, retenção e alarmes, sem manter os servidores do broker. | A cobrança segue o uso e inclui as cópias e as operações nas filas. |
+| HTTP direto | O fechamento fica exposto à demora de cada sistema chamado. | A aplicação precisa guardar o que já entregou e controlar a ordem das tentativas. | Dispensa o broker, mas transfere a recuperação das chamadas para Pedidos. | Não há custo de broker. O custo aparece no reenvio que Pedidos passa a manter. |
 
 O Fiscal precisa continuar de onde parou quando o emissor voltar. Uma fila dedicada atende a esse requisito. Se surgir a necessidade de reconstruir meses de histórico, a releitura oferecida por um log ganha peso.
 
@@ -31,7 +31,7 @@ O Fiscal precisa continuar de onde parou quando o emissor voltar. Uma fila dedic
 
 Usar **SNS para distribuir eventos e SQS para manter uma fila por consumidor**. Em produção, os tópicos de pedidos e pós-venda e suas filas serão FIFO. O publicador usa `MessageGroupId = pedido_id` para preservar a sequência no tópico e usa `evento_id` para deduplicação. A ordem entre tópicos é independente.
 
-Pedidos grava a confirmação e a mensagem na mesma transação (*outbox*). O consumidor registra o identificador da mensagem e a alteração local na mesma transação (*inbox*). Após três recebimentos sem sucesso, a mensagem segue para a DLQ da fila.
+Pedidos grava a confirmação e a mensagem na mesma transação (*outbox*). Estoque e Pós-venda seguem a mesma regra para os eventos que publicam. O consumidor registra o identificador da mensagem e a alteração local na mesma transação (*inbox*). Após três recebimentos sem sucesso, a mensagem segue para a DLQ da fila.
 
 O **LinkedIn** adotou o Kafka para que novos consumidores pudessem usar os mesmos eventos sem mudar os produtores. A Aurora também precisa desacoplar os consumidores. Por exemplo, se a emissão da nota atrasar, Notificações ainda pode avisar o cliente da confirmação do pedido.
 
@@ -41,14 +41,14 @@ O volume estimado é de 3 mil pedidos por dia × 4 eventos × 30 dias, ou 360 mi
 
 - **Positivas:** cada consumidor tem fila, ritmo e DLQ próprios. A equipe testa os fluxos locais com Moto e dispensa a administração de servidores de mensageria.
 - **Negativas:** dependência de um serviço da AWS (*lock-in*, tratado no ADR-006); sem releitura de histórico; é preciso acompanhar vazão, retenção e atraso por fila.
-- **Trabalho adicional:** tabela de outbox e *relay* no serviço de Pedidos; tabela de inbox em cada consumidor; alarme de DLQ e de idade da mensagem mais antiga; procedimento de *redrive*.
+- **Trabalho adicional:** tabela de outbox e *relay* em Pedidos, Estoque e Pós-venda; tabela de inbox em cada consumidor; alarme de DLQ e de idade da mensagem mais antiga; procedimento de *redrive*.
 - **Risco aceito:** atraso de alguns segundos entre a confirmação do pedido e a emissão da nota.
 
 ## Evidências
 
 - [Caso LinkedIn no Módulo 5](https://marco-mendes.github.io/arquitetura-software/modulo-5-eventos/casos-reais/) e [aplicação à Loja Aurora](../docs/6-eventos.md).
 - A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) usa um [tópico padrão e duas filas com DLQs](../poc/2-fechamento-de-pedido/fechamento/mensageria.py) no Moto. A republicação gera uma nota e uma notificação. Uma mensagem inválida vai para a DLQ após três recebimentos.
-- A POC não mede ordenação FIFO nem executa o módulo de Entrega. Para validar a proposta, inverter a chegada da nota e da confirmação em homologação, repetir uma delas e verificar se há uma única solicitação de coleta. Repetir com cancelamento registrado antes da coleta e verificar se ela fica bloqueada.
+- A POC executa o outbox somente em Pedidos. Ela não mede ordenação FIFO nem executa o módulo de Entrega. Para validar a proposta, inverter a chegada da nota e da confirmação em homologação, repetir uma delas e verificar se há uma única solicitação de coleta. Repetir com cancelamento registrado antes da coleta e verificar se ela fica bloqueada.
 - [`pedido-confirmado.yaml`](../docs/pedido-confirmado.yaml): contrato validado pelos consumidores da POC 2.
 
 ## Revisão

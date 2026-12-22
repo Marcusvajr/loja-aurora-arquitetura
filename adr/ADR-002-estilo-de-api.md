@@ -18,13 +18,13 @@ A Loja Aurora expõe o backend para o site, o aplicativo, o marketplace parceiro
 
 ## Alternativas
 
-| Alternativa | Compatibilidade | Consulta e cache | Custo para o parceiro |
-| --- | --- | --- | --- |
-| REST | O OpenAPI permite comparar versões e detectar campos removidos. | O catálogo público admite cache por GET. Pedidos pessoais exigem resposta privada. | O parceiro utiliza um cliente HTTP comum e precisa manter a chave nas novas tentativas. |
-| GraphQL | É possível marcar campos antigos como obsoletos antes da remoção. | O cache precisa distinguir as consultas, as variáveis e o acesso de cada usuário. | O parceiro escolhe os campos, mas precisa conhecer o esquema e os limites de consulta. |
-| gRPC | O Protobuf permite adicionar campos se a numeração existente for preservada. | O cliente precisa implementar uma estratégia específica para reaproveitar respostas. | A integração exige suporte a HTTP/2 e ferramentas para trabalhar com o contrato. |
-| Integração atual | Uma renomeação pode passar despercebida até o aplicativo antigo tentar ler a resposta. | A política de cache de cada rota depende de como ela foi implementada. | Evita uma migração imediata, mas mantém o risco de incompatibilidade do incidente I5. |
-| WebSocket | Cada tipo de mensagem precisa de regras de evolução. | O cache HTTP convencional não reutiliza as mensagens de uma conexão aberta. | O parceiro precisa reconectar e recuperar as atualizações perdidas. |
+| Alternativa | Compatibilidade | Consulta e cache | Custo para o parceiro | Efeito único | Trabalho da equipe |
+| --- | --- | --- | --- | --- | --- |
+| REST | O OpenAPI permite comparar versões e detectar campos removidos. | O catálogo público admite cache por GET. Pedidos pessoais exigem resposta privada. | O parceiro utiliza um cliente HTTP comum e precisa manter a chave nas novas tentativas. | A `Idempotency-Key` vai no cabeçalho e aparece no contrato. | Usa bibliotecas HTTP comuns. A equipe mantém o contrato e os BFFs. |
+| GraphQL | É possível marcar campos antigos como obsoletos antes da remoção. | O cache precisa distinguir as consultas, as variáveis e o acesso de cada usuário. | O parceiro escolhe os campos, mas precisa conhecer o esquema e os limites de consulta. | A chave vai como argumento de cada mutação, por convenção da equipe. | A equipe mantém resolvedores e limites de complexidade das consultas. |
+| gRPC | O Protobuf permite adicionar campos se a numeração existente for preservada. | O cliente precisa implementar uma estratégia específica para reaproveitar respostas. | A integração exige suporte a HTTP/2 e ferramentas para trabalhar com o contrato. | A chave vai em metadados, e cada serviço precisa tratá-la. | A equipe gera código e precisa de um tradutor para o navegador. |
+| Integração atual | Uma renomeação pode passar despercebida até o aplicativo antigo tentar ler a resposta. | A política de cache de cada rota depende de como ela foi implementada. | Evita uma migração imediata, mas mantém o risco de incompatibilidade do incidente I5. | Não há chave. O clique duplo do incidente I2 continua possível. | Nenhum trabalho agora. As correções de compatibilidade continuam manuais. |
+| WebSocket | Cada tipo de mensagem precisa de regras de evolução. | O cache HTTP convencional não reutiliza as mensagens de uma conexão aberta. | O parceiro precisa reconectar e recuperar as atualizações perdidas. | A aplicação precisa numerar as mensagens e controlar as confirmações. | A equipe opera conexões abertas e a reconexão dos clientes. |
 
 Para a Aurora, a compatibilidade com aplicativos antigos e o custo de integração do marketplace pesam mais que a flexibilidade de consultar campos individuais. Em troca, a equipe precisa manter as versões em paralelo durante a migração.
 

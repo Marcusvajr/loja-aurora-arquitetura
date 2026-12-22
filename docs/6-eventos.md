@@ -58,6 +58,8 @@ O contrato está em [`pedido-confirmado.yaml`](pedido-confirmado.yaml), no forma
 
 **Evolução:** dentro da versão 1, só campos opcionais novos, e os consumidores ignoram o que não conhecem. Uma mudança incompatível cria `PedidoConfirmado.v2`, publicada em paralelo com a v1 até todos os consumidores migrarem. É a mesma regra da API (Parte 3), aplicada ao evento.
 
+Para acompanhar a [proposta de frete da API](3-apis-e-integracoes.md), `dados.valor_total` continua representando os itens. Os campos opcionais `dados.valor_frete` e `dados.valor_a_pagar` levariam os valores confirmados em Pedidos. Fiscal e Notificações precisam entender esses campos antes de ativar a cobrança de frete. Assim, usam o mesmo total autorizado, sem recalcular a tarifa quando a mensagem chegar. O contrato atual e a POC 2 ainda não incluem esses campos.
+
 ## 6.4 Topologia: *broker*, fila, tópico ou *log*
 
 **Broker ou mediator.** No fechamento, a coordenação é feita por um orquestrador, que cumpre o papel de *mediator* (Parte 4). Depois da confirmação, a topologia é de ***broker***: Pedidos publica e não sabe quem consome. Um consumidor novo, como um futuro serviço de fidelidade, só assina o tópico, sem mudar Pedidos.
@@ -95,9 +97,11 @@ A estratégia de entrega é **pelo menos uma vez**. A mesma mensagem pode reapar
 
 | Peça | Onde | Problema que resolve | Como |
 | --- | --- | --- | --- |
-| *Outbox* | Serviço de Pedidos | O pedido é confirmado, mas o evento não é publicado (ou o contrário) | A mudança da situação e o evento são gravados na **mesma transação** no banco de Pedidos. Um *relay* lê o *outbox* e publica. Se o *relay* cair depois de publicar e antes de marcar, publica de novo |
+| *Outbox* | Todo serviço que publica: Pedidos, Estoque e Pós-venda | O dado muda, mas o evento não é publicado (ou o contrário) | A mudança e o evento são gravados na **mesma transação** no banco do serviço. Um *relay* lê o *outbox* e publica. Se o *relay* cair depois de publicar e antes de marcar, publica de novo |
 | *Inbox* | Cada consumidor | O mesmo evento chega duas vezes (republicação do *relay* ou reentrega da fila) | O consumidor grava o `evento_id` com chave única e a alteração local na mesma transação. Ignora uma cópia já processada |
 | Idempotência nas chamadas externas | Pós-venda | O emissor de NF-e recebe o mesmo pedido de emissão duas vezes | A proposta exige uma referência por operação e pedido. Se a resposta se perder, consultar o resultado no emissor antes de reenviar |
+
+Em Estoque, a reserva e o `EstoqueAlterado` com a nova versão do saldo entram na mesma transação. Sem isso, uma queda entre a reserva e a publicação deixaria a Vitrine com saldo antigo até a próxima alteração do SKU. No Pós-venda, Fiscal e Entrega gravam a nota ou o despacho com o evento correspondente. A POC 2 executa o *outbox* somente em Pedidos.
 
 A transação da *inbox* cobre o banco local. Uma API externa exige suporte a idempotência ou conciliação. A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) mostra o *relay* caindo depois de publicar, o evento chegando duas vezes e o consumidor fiscal emitindo uma só nota.
 

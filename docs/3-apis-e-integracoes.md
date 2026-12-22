@@ -10,7 +10,7 @@
 | Coletores do centro de distribuição | Dispositivo (IoT de borda) | REST/JSON com operações idempotentes e envio em lote | Se o Wi-Fi do CD cair, o coletor guarda as leituras e reenvia o lote com a mesma chave |
 | Atendimento | Web interna, pelo BFF Web com escopo de atendimento | REST/JSON | Consulta de pedido e da trilha de passos da SAGA (I6) |
 | Provedor de pagamento e transportadora (de volta para a loja) | Integração por *webhook* | REST/JSON recebido, com assinatura HMAC | Avisos assíncronos (captura confirmada, objeto entregue) |
-| Serviços internos entre si | Interna | REST/JSON e eventos | Pedidos consulta a Vitrine, reserva em Estoque e solicita autorização a Pagamentos. O Pós-venda acompanha o pedido por eventos (Parte 6) |
+| Serviços internos entre si | Interna | REST/JSON e eventos | Pedidos consulta a Vitrine, reserva em Estoque e solicita autorização a Pagamentos. A Vitrine pede a cotação de frete ao Pós-venda, que depois da confirmação acompanha o pedido por eventos (Parte 6) |
 
 O site, o app e o parceiro compartilham o mesmo recurso de pedido. Essa é a API multicanal. A integração em nuvem ocorre por APIs do S3, SNS e SQS, acessadas com uma identidade de serviço. Não se entrega uma credencial de nuvem ao navegador.
 
@@ -65,7 +65,7 @@ Decisões do contrato:
 | 503 | `SERVICO_INDISPONIVEL` | API | Dependência obrigatória fora do ar | Repetir com a mesma chave, com espera exponencial |
 | 504 | `UPSTREAM_INDISPONIVEL` | Gateway | O gateway não obteve resposta da API no prazo de 2 s | No POST, reenviar o mesmo corpo com a mesma chave. No GET, consultar o mesmo pedido |
 
-A POC 1 usa o identificador autenticado para verificar a titularidade. Simula o valor do item informado no corpo. Em produção, antes da reserva, Pedidos confere a cotação da Vitrine e interrompe o fechamento se houver divergência. O `503` está previsto para a indisponibilidade de uma dependência obrigatória e não é simulado nesta API.
+A POC 1 usa o identificador autenticado para verificar a titularidade. Simula o valor do item informado no corpo. Em produção, antes da reserva, Pedidos confere preço e frete com a Vitrine e cancela o pedido se houver divergência ([Parte 4](4-servicos-e-dados.md)). O `503` está previsto para a indisponibilidade de uma dependência obrigatória e não é simulado nesta API.
 
 Regra geral: erros `4xx` não são repetidos, exceto `401` (depois de renovar o token) e `429` (depois do `Retry-After`). O gateway faz uma única tentativa por requisição. Se o cliente receber `502` ou `504`, a falha pode ter ocorrido depois da gravação. A consulta por GET não exige chave de idempotência.
 
@@ -91,13 +91,15 @@ Os módulos de Pagamentos e de Entrega seguem portas e adaptadores com um núcle
 ```mermaid
 flowchart TB
     accTitle: Adaptadores de pagamento e frete
-    accDescr: Pedidos delega a autorização e o estorno a Pagamentos. Entrega usa a tabela local só para cotar frete quando a transportadora falha.
+    accDescr: Pedidos delega a autorização e o estorno a Pagamentos. A Vitrine pede a cotação de frete a Entrega. A tabela de contingência atende só a cotação, em Entrega ou na cópia da Vitrine.
     ped["Pedidos · SAGA"] -->|"autorizar ou estornar"| pag["Pagamentos"]
     pag --> portaP["Porta ProvedorPagamento"]
     portaP --> pA["Adaptador do provedor A"]
     portaP -.-> pB["Provedor B · futuro"]
     pA --> extP["API de pagamento"]
-    ent["Entrega · Pós-venda"] --> portaT["Porta Transportadora"]
+    vit["Vitrine · Carrinho"] -->|"cotar frete"| ent["Entrega · Pós-venda"]
+    vit -.->|"Pós-venda sem resposta"| tV["Cópia da tabela na Vitrine"]
+    ent --> portaT["Porta Transportadora"]
     portaT --> tA["Adaptador da transportadora"]
     tA --> extT["API de frete"]
     portaT -.->|"só cotação"| tC["Tabela local de contingência"]
@@ -105,18 +107,26 @@ flowchart TB
 
 *Figura 1 — Portas e plugins dos adaptadores externos. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** Pedidos solicita autorização e estorno a Pagamentos. Esse serviço concentra os adaptadores de autorização, captura e estorno. Em Pós-venda, Entrega usa o adaptador da transportadora para cotar, solicitar coleta e rastrear. Se a cotação falhar, a tabela local atende as compras elegíveis. A coleta aguarda a recuperação da transportadora.
+**Leitura textual da figura:** Pedidos solicita autorização e estorno a Pagamentos. Esse serviço concentra os adaptadores de autorização, captura e estorno. Em Pós-venda, Entrega usa o adaptador da transportadora para cotar, solicitar coleta e rastrear. A Vitrine pede a cotação a Entrega antes do fechamento. Se a transportadora falhar, Entrega responde com a tabela de contingência. Se o próprio Pós-venda não responder, a Vitrine usa a cópia que guarda dessa tabela. A coleta aguarda a recuperação da transportadora.
 
 | Aspecto | Pagamento | Transportadora |
 | --- | --- | --- |
 | Prazo por chamada | 3 s para autorizar | 1,5 s para cotar |
-| Nova tentativa | Até 3 tentativas no total com espera exponencial, sempre com o `pedido_id` como chave de idempotência do provedor | Até 2 vezes |
+| Nova tentativa | Até 3 tentativas no total com espera exponencial, sempre com o `pedido_id` como chave de idempotência do provedor | Até 2 tentativas no total |
 | Disjuntor | Abre com 50% de falhas em 20 chamadas ou 5 falhas seguidas; meio aberto depois de 30 s | Igual |
-| Quando o externo está fora | Uma recusa definitiva ou falha conhecida antes da autorização libera o estoque. Um timeout sem confirmação exige conciliação pelo `pedido_id` antes de liberar a reserva | **A compra continua:** a cotação usa a tabela de contingência e a coleta fica numa fila até a transportadora voltar (cenário C6, incidente I4) |
+| Quando o externo está fora | Uma recusa definitiva ou falha conhecida antes da autorização libera o estoque. Um timeout sem confirmação exige conciliação pelo `pedido_id` antes de liberar a reserva | Para compras elegíveis, a cotação usa a tabela de contingência vigente. A coleta aguarda na fila até a transportadora voltar (cenário C6, incidente I4) |
 | Dados sensíveis | O backend nunca recebe o número do cartão: o site e o app tokenizam direto no provedor, e o token de uso único é transitório. Ficam apenas a referência da transação e o resultado | Endereço de entrega trafega só para a transportadora contratada |
 | Retorno assíncrono | *Webhook* de captura com assinatura HMAC verificada e idempotência pelo identificador do evento do provedor | *Webhook* de rastreio com a mesma proteção |
 
-A diferença entre as duas linhas de "quando o externo está fora" é proposital. Sem pagamento autorizado não há venda, então o pedido não pode seguir. Sem cotação da transportadora, a loja aceita o risco de cobrar um frete de tabela um pouco diferente do real para não parar a venda, que foi exatamente o que aconteceu nos 40 minutos do incidente I4.
+**Cotação no carrinho.** Antes do `POST /v1/pedidos`, a Vitrine pede o frete a Entrega. A Vitrine associa a cotação à conta, aos itens, às quantidades e ao destino. Guarda o identificador, o valor, a origem e o prazo de validade. Se o cliente mudar o carrinho ou o endereço, precisa confirmar uma nova cotação.
+
+**Quando usar a tabela.** Entrega mantém a tabela de contingência com versão, vigência e faixas de CEP, peso e dimensões. Se a transportadora falhar, Entrega consulta essa tabela. Se o Pós-venda não responder, a Vitrine consulta sua cópia. A proposta é atualizar a cópia por API uma vez por dia, hipótese a validar em homologação. Uma falha de sincronização preserva a última versão válida, sem prorrogar sua vigência.
+
+A compra é elegível para a contingência quando a tabela está vigente e cobre o destino e o pacote. A cotação gerada pela tabela vence, no máximo, junto com ela. A loja assume uma eventual diferença de custo em relação à transportadora. Sem cotação válida e com a tabela ausente, vencida ou sem cobertura, o carrinho informa que o frete está indisponível e mantém os itens. O fechamento fica bloqueado antes da reserva e da cobrança. A falha não gera frete grátis.
+
+**Evolução proposta para `/v1`.** Hoje o [contrato](openapi.yaml) e a POC 1 usam `valor_total` para a soma dos itens. Esse significado permanece. Para pedidos com entrega, a proposta é aceitar `cotacao_id` como campo opcional no POST e acrescentar à resposta os campos opcionais `valor_frete` e `valor_a_pagar`. Pedidos consulta a cotação na Vitrine e calcula o total no servidor. Com R$ 349,90 em itens e R$ 20,00 de frete, o cliente confirma R$ 369,90 antes da autorização.
+
+A API deve aceitar `cotacao_id` antes da atualização dos canais. Um aplicativo antigo continua com o contrato atual. O BFF só associa uma cotação se a tela permitir confirmar o total com frete. Se o canal não puder exibir esse total, a cobrança de frete fica desabilitada para ele e a compra que depender dela não avança. As POCs não executam a cotação nem implementam esses campos.
 
 ## 3.7 Plataforma de APIs
 

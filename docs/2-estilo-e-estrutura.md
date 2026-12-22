@@ -29,42 +29,43 @@ Uma camada lógica separa responsabilidades no código. Uma camada física exige
 ## 2.3 Diagrama de módulos
 
 ```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 20, "padding": 8}}}%%
 flowchart TB
     accTitle: Módulos da aplicação inicial
-    accDescr: Pedidos coordena Estoque e Pagamentos e publica a confirmação para Fiscal, Entrega e Notificações.
-    canais["Site · Aplicativo · Marketplace"] --> gw["Gateway de API"]
-    operacao["Atendimento e coletores do CD"] --> gw
-    subgraph core["Backend Aurora (uma implantação, módulos com esquema próprio)"]
-        direction TB
-        cat["Catálogo e busca"]
+    accDescr: O gateway encaminha os canais para os módulos. Pedidos coordena Estoque e Pagamentos e publica a confirmação para Fiscal, Entrega e Notificações. O Carrinho pede a cotação de frete a Entrega.
+    canais["Canais de venda,<br/>atendimento e coletores"] --> gw["Gateway de API"]
+    imp["Importação<br/>do catálogo"]
+    subgraph core["Backend Aurora"]
         car["Carrinho"]
-        ped["Pedidos (orquestra o fechamento)"]
+        ped["Pedidos<br/>orquestra o fechamento"]
+        cat["Catálogo e busca"]
         est["Estoque"]
-        pag["Pagamentos (núcleo + plugins de provedor)"]
-        ent["Entrega (núcleo + plugins de transportadora)"]
-        fis["Nota fiscal"]
-        noti["Notificações"]
-        ped -->|"reservar / liberar"| est
-        ped -->|"autorizar / estornar"| pag
-        car -->|"preço e disponibilidade"| cat
-        ped -.->|"PedidoConfirmado"| fis
-        ped -.->|"PedidoConfirmado"| noti
-        ped -.->|"PedidoConfirmado"| ent
-        est -.->|"EstoqueAlterado"| cat
+        pag["Pagamentos<br/>núcleo + plugins"]
+        subgraph reacao["Reagem a PedidoConfirmado"]
+            ent["Entrega<br/>núcleo + plugins"]
+            fis["Nota fiscal"]
+            noti["Notificações"]
+        end
     end
-    gw --> cat
     gw --> car
+    gw --> cat
     gw --> ped
     gw -->|"movimentação do CD"| est
-    pag --> provedor["Provedor de pagamento"]
-    ent --> transp["Transportadora"]
-    fis --> nfe["Emissor de nota fiscal"]
-    imp["Importação do catálogo (pipes and filters)"] --> cat
+    imp --> cat
+    car -->|"preço e saldo"| cat
+    car -->|"cotar frete"| ent
+    ped -->|"autorizar / estornar"| pag
+    ped -->|"reservar / liberar"| est
+    est -.->|"EstoqueAlterado"| cat
+    ped -.->|"PedidoConfirmado"| reacao
+    pag --> ext["Provedor de<br/>pagamento,<br/>transportadora<br/>e emissor fiscal"]
+    ent --> ext
+    fis --> ext
 ```
 
-*Figura 1 — Módulos do backend da Loja Aurora no estilo inicial. Fonte: projeto Loja Aurora.*
+*Figura 1 — Módulos do backend da Loja Aurora no estilo inicial, em uma única implantação e com um esquema de banco por módulo. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** o gateway encaminha os canais de venda para Catálogo, Carrinho e Pedidos. O atendimento consulta Pedidos e os coletores registram movimentações em Estoque. Os oito módulos ficam numa única implantação, mas cada um tem seu próprio esquema no banco. As setas cheias são chamadas síncronas por interface interna: Pedidos reserva e libera estoque e autoriza e estorna pagamentos, e Carrinho consulta preço e disponibilidade no Catálogo. As setas tracejadas são eventos internos: Pedidos avisa Nota fiscal, Notificações e Entrega quando o pedido é confirmado, e Estoque avisa o Catálogo quando o saldo muda. Pagamentos, Entrega e Nota fiscal são os únicos módulos que falam com sistemas externos. A importação do catálogo é um pipeline à parte que grava no módulo de Catálogo.
+**Leitura textual da figura:** o gateway encaminha os canais de venda para Catálogo, Carrinho e Pedidos. O atendimento consulta Pedidos e os coletores registram movimentações em Estoque. Os oito módulos ficam numa única implantação, mas cada um tem seu próprio esquema no banco. As setas cheias são chamadas síncronas por interface interna: Pedidos reserva e libera estoque e autoriza e estorna pagamentos, e Carrinho consulta preço e disponibilidade no Catálogo e pede a cotação de frete a Entrega. As setas tracejadas são eventos internos: Pedidos avisa Nota fiscal, Notificações e Entrega quando o pedido é confirmado, e Estoque avisa o Catálogo quando o saldo muda. Pagamentos, Entrega e Nota fiscal são os únicos módulos que falam com sistemas externos. A importação do catálogo é um pipeline à parte que grava no módulo de Catálogo.
 
 ### Regras de fronteira
 
