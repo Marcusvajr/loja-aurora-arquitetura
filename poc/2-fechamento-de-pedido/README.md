@@ -64,7 +64,7 @@ Após a confirmação, o [publicador do outbox](fechamento/mensageria.py) envia 
 │   ├── consumidores.py        consumidores idempotentes (inbox) de nota fiscal e notificação
 │   └── montagem.py            monta o sistema para a demonstração e os testes
 ├── tests/test_fechamento.py   testes de concorrência, recuperação e contrato
-├── demo.py                    6 cenários narrados
+├── demo.py                    6 cenários principais e a variação 5.1
 └── evidencia.md               saída das execuções
 ```
 
@@ -96,6 +96,8 @@ Se o prazo expira, o provedor ainda pode concluir a autorização. Uma recusa na
 No teste de estoque, 16 trabalhadores processam 1.000 tentativas contra uma unidade em memória. A trava cobre a verificação e a reserva. O teste de inbox simula uma falha antes da emissão e verifica se a mensagem pode ser processada outra vez. O identificador da nota é fictício.
 
 ## Como conferir a recuperação
+
+O cenário 3 mostra a recuperação do provedor com um pagamento aprovado. O teste `test_recusa_na_recuperacao_fecha_disjuntor_sem_aprovar_pagamento` verifica o que acontece se o cartão for recusado na primeira resposta após a queda. O disjuntor fecha e zera as falhas consecutivas porque o provedor respondeu. A SAGA cancela o pedido e libera o estoque nesse caso. Se uma tentativa anterior do mesmo pedido ficou sem resposta, a reserva continua pendente de conciliação.
 
 O cenário 5 do `demo.py` repete o mesmo evento. O cenário 5.1 muda apenas o `evento_id`. Nos dois casos, o pedido termina com uma nota e um aviso. O cenário 6 envia uma mensagem inválida e mostra a DLQ fiscal.
 

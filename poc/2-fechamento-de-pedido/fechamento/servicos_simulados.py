@@ -8,14 +8,14 @@ import uuid
 from decimal import Decimal
 
 from fechamento.logs import registrar
-from fechamento.resiliencia import FalhaTransitoria
+from fechamento.resiliencia import FalhaTransitoria, RecusaDeNegocio
 
 
 class EstoqueInsuficiente(Exception):
     pass
 
 
-class PagamentoRecusado(Exception):
+class PagamentoRecusado(RecusaDeNegocio):
     pass
 
 

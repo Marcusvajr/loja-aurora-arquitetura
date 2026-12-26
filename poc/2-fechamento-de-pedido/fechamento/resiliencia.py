@@ -19,6 +19,10 @@ class PrazoEsgotado(FalhaTransitoria):
     pass
 
 
+class RecusaDeNegocio(Exception):
+    """O serviço respondeu, mas rejeitou a operação por uma regra de negócio."""
+
+
 class DisjuntorAberto(Exception):
     pass
 
@@ -61,16 +65,22 @@ class Disjuntor:
                 raise DisjuntorAberto(f"disjuntor {self.nome} aberto")
         try:
             resultado = funcao()
+        except RecusaDeNegocio:
+            self._registrar_resposta()
+            raise
         except FalhaTransitoria:
             self.falhas += 1
             if self.estado == "meio_aberto" or self.falhas >= self.limite_falhas:
                 self.aberto_em = time.monotonic()
                 self._mudar("aberto")
             raise
+        self._registrar_resposta()
+        return resultado
+
+    def _registrar_resposta(self) -> None:
+        self.falhas = 0
         if self.estado != "fechado":
             self._mudar("fechado")
-        self.falhas = 0
-        return resultado
 
     def _mudar(self, novo: str) -> None:
         registrar("resiliencia", "disjuntor", nome=self.nome, de=self.estado, para=novo, falhas=self.falhas)

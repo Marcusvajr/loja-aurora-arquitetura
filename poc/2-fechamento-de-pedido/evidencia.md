@@ -1,8 +1,8 @@
 # Evidência · POC 2 · Fechamento de pedido
 
-Execução em 26/12/2026 no Windows, com Python 3.13.17. Os trechos abaixo vêm de `python verificar.py` na raiz do [projeto na versão testada](https://github.com/Marcusvajr/loja-aurora-arquitetura/commit/f03242bab434c41ba8336e41be315af25f932e8c). Os horários, identificadores e tempos de execução podem variar.
+Execução em 26/12/2026 no Windows, com Python 3.13.17. Os trechos abaixo vêm de `python verificar.py` na raiz do [projeto](../../README.md). Os horários, identificadores e tempos de execução podem variar.
 
-Os 20 testes passaram. O fluxo integrado usa as POCs 1 e 2. Dois cliques e duas publicações do mesmo evento resultaram em uma autorização, uma nota fiscal e um aviso. O pagamento é simulado e o Moto substitui os serviços SNS e SQS.
+Os 21 testes passaram. O fluxo integrado usa as POCs 1 e 2. Dois cliques e duas publicações do mesmo evento resultaram em uma autorização, uma nota fiscal e um aviso. O pagamento é simulado e o Moto substitui os serviços SNS e SQS.
 
 ## O que a evidência mostra
 
@@ -16,6 +16,7 @@ Os 20 testes passaram. O fluxo integrado usa as POCs 1 e 2. Dois cliques e duas 
 
 ## Testes de falha e recuperação
 
+- Após uma queda, o provedor volta e recusa o cartão na primeira chamada de teste. O disjuntor fecha e zera o contador. A SAGA cancela o pedido e libera o estoque. Uma falha técnica isolada em seguida não reabre o disjuntor.
 - O Estoque reserva e perde a resposta nas três tentativas. O saldo diminui uma única vez e a SAGA não inicia o pagamento.
 - O provedor autoriza, perde a resposta e recusa a segunda tentativa. A SAGA mantém a reserva em `requer_intervencao` e não publica a confirmação.
 - O consumidor grava o aviso, mas falha antes de excluir a mensagem. A *inbox* impede que a reentrega execute o efeito outra vez. No cenário 5.1, outra chave de evento também resulta em uma nota e um aviso.
@@ -28,30 +29,31 @@ Os [testes](tests/test_fechamento.py) usam filas padrão no Moto e bancos em mem
 ```text
 $ python -m pytest -v --no-header
 ============================= test session starts =============================
-collecting ... collected 20 items
+collecting ... collected 21 items
 
-tests/test_fechamento.py::test_caminho_feliz_emite_uma_nota PASSED       [  5%]
-tests/test_fechamento.py::test_pagamento_recusado_libera_estoque PASSED  [ 10%]
-tests/test_fechamento.py::test_recusa_apos_resposta_perdida_preserva_reserva PASSED [ 15%]
-tests/test_fechamento.py::test_reserva_sem_resposta_nao_inicia_pagamento PASSED [ 20%]
-tests/test_fechamento.py::test_estoque_insuficiente_cancela_sem_chamar_pagamento PASSED [ 25%]
-tests/test_fechamento.py::test_disjuntor_abre_e_falha_rapido_depois_fecha PASSED [ 30%]
-tests/test_fechamento.py::test_prazo_esgotado_conta_como_falha PASSED    [ 35%]
-tests/test_fechamento.py::test_compensacao_falha_vai_para_requer_intervencao PASSED [ 40%]
-tests/test_fechamento.py::test_evento_repetido_gera_uma_so_nota PASSED   [ 45%]
-tests/test_fechamento.py::test_mensagem_invalida_vai_para_dlq PASSED     [ 50%]
-tests/test_fechamento.py::test_evento_publicado_cumpre_contrato PASSED   [ 55%]
-tests/test_fechamento.py::test_falha_local_apos_autorizacao[False] PASSED [ 60%]
-tests/test_fechamento.py::test_falha_local_apos_autorizacao[True] PASSED [ 65%]
-tests/test_fechamento.py::test_disputa_pela_ultima_unidade PASSED        [ 70%]
-tests/test_fechamento.py::test_falha_no_efeito_reverte_inbox_e_permite_reentrega PASSED [ 75%]
+tests/test_fechamento.py::test_caminho_feliz_emite_uma_nota PASSED       [  4%]
+tests/test_fechamento.py::test_pagamento_recusado_libera_estoque PASSED  [  9%]
+tests/test_fechamento.py::test_recusa_apos_resposta_perdida_preserva_reserva PASSED [ 14%]
+tests/test_fechamento.py::test_reserva_sem_resposta_nao_inicia_pagamento PASSED [ 19%]
+tests/test_fechamento.py::test_estoque_insuficiente_cancela_sem_chamar_pagamento PASSED [ 23%]
+tests/test_fechamento.py::test_disjuntor_abre_e_falha_rapido_depois_fecha PASSED [ 28%]
+tests/test_fechamento.py::test_recusa_na_recuperacao_fecha_disjuntor_sem_aprovar_pagamento PASSED [ 33%]
+tests/test_fechamento.py::test_prazo_esgotado_conta_como_falha PASSED    [ 38%]
+tests/test_fechamento.py::test_compensacao_falha_vai_para_requer_intervencao PASSED [ 42%]
+tests/test_fechamento.py::test_evento_repetido_gera_uma_so_nota PASSED   [ 47%]
+tests/test_fechamento.py::test_mensagem_invalida_vai_para_dlq PASSED     [ 52%]
+tests/test_fechamento.py::test_evento_publicado_cumpre_contrato PASSED   [ 57%]
+tests/test_fechamento.py::test_falha_local_apos_autorizacao[False] PASSED [ 61%]
+tests/test_fechamento.py::test_falha_local_apos_autorizacao[True] PASSED [ 66%]
+tests/test_fechamento.py::test_disputa_pela_ultima_unidade PASSED        [ 71%]
+tests/test_fechamento.py::test_falha_no_efeito_reverte_inbox_e_permite_reentrega PASSED [ 76%]
 tests/test_fechamento.py::test_formato_invalido_vai_para_dlq[evento_id] PASSED [ 80%]
 tests/test_fechamento.py::test_formato_invalido_vai_para_dlq[ocorrido_em] PASSED [ 85%]
 tests/test_fechamento.py::test_nova_publicacao_do_mesmo_pedido_nao_duplica_nota_nem_aviso PASSED [ 90%]
 tests/test_fechamento.py::test_queda_apos_gravar_aviso_antes_de_excluir_mensagem PASSED [ 95%]
 tests/test_fechamento.py::test_falha_fiscal_isolada_e_reprocessamento_da_dlq PASSED [100%]
 
-============================= 20 passed in 13.41s =============================
+============================= 21 passed in 12.40s =============================
 ```
 
 ## Demonstração
@@ -62,15 +64,15 @@ $ python demo.py
 1. Caminho feliz: estoque reservado, pagamento autorizado, evento publicado, NF emitida
 ==============================================================================
 {"servico": "estoque", "evento": "reservado", "pedido_id": "PED-0000000001", "saldo": {"LIQ-0001": 4, "PAN-0420": 10, "FONE-0099": 1}}
-{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01", "evento_id": "75510eea-6464-4605-b889-edc33ca1f2cd"}
+{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01", "evento_id": "14872feb-9ee8-459e-8e94-6b653717e141"}
 --> pedido PED-0000000001: situacao=confirmado motivo=None
     passo reservar_estoque             ok
-    passo autorizar_pagamento          ok (AUT-E32B08)
-    passo confirmar_pedido             ok (evento 75510eea-6464-4605-b889-edc33ca1f2cd no outbox)
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "75510eea-6464-4605-b889-edc33ca1f2cd", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-feliz-01"}
-{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-35686406", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01"}
+    passo autorizar_pagamento          ok (AUT-02311C)
+    passo confirmar_pedido             ok (evento 14872feb-9ee8-459e-8e94-6b653717e141 no outbox)
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "14872feb-9ee8-459e-8e94-6b653717e141", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-feliz-01"}
+{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-01377410", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01"}
 {"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-0000000001", "correlation_id": "demo-feliz-01"}
---> notas do pedido: [('NF-35686406', 'PED-0000000001', '349.90')]
+--> notas do pedido: [('NF-01377410', 'PED-0000000001', '349.90')]
 
 ==============================================================================
 2. Pagamento recusado: a compensação libera o estoque
@@ -107,11 +109,11 @@ $ python demo.py
 --> o provedor volta; depois de 1 s o disjuntor deixa passar uma chamada de teste (meio aberto)
 {"servico": "estoque", "evento": "reservado", "pedido_id": "PED-0000000006", "saldo": {"LIQ-0001": 3, "PAN-0420": 10, "FONE-0099": 1}}
 {"servico": "resiliencia", "evento": "disjuntor", "nome": "provedor-pagamento", "de": "aberto", "para": "meio_aberto", "falhas": 3}
-{"servico": "resiliencia", "evento": "disjuntor", "nome": "provedor-pagamento", "de": "meio_aberto", "para": "fechado", "falhas": 3}
-{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006", "evento_id": "57e98eb3-b3c7-42d3-801f-94ab831d5e9f"}
+{"servico": "resiliencia", "evento": "disjuntor", "nome": "provedor-pagamento", "de": "meio_aberto", "para": "fechado", "falhas": 0}
+{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006", "evento_id": "cde240dc-5343-4fb6-88a0-2f1db4650e6a"}
 --> pedido 4: ('confirmado', None)  disjuntor: fechado
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "57e98eb3-b3c7-42d3-801f-94ab831d5e9f", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "corr-PED-0000000006"}
-{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-55683166", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "cde240dc-5343-4fb6-88a0-2f1db4650e6a", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "corr-PED-0000000006"}
+{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-61769093", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006"}
 {"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-0000000006", "correlation_id": "corr-PED-0000000006"}
 
 ==============================================================================
@@ -132,14 +134,14 @@ $ python demo.py
 5. Mensagem repetida: o relay cai depois de publicar e republica -> uma só NF
 ==============================================================================
 {"servico": "estoque", "evento": "reservado", "pedido_id": "PED-0000000008", "saldo": {"LIQ-0001": 2, "PAN-0420": 10, "FONE-0099": 0}}
-{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01", "evento_id": "ea7078ee-0c7e-42d1-b0aa-2569ea952848"}
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "ea7078ee-0c7e-42d1-b0aa-2569ea952848", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-repetida-01"}
-{"servico": "relay-outbox", "evento": "queda_simulada_antes_de_marcar", "evento_id": "ea7078ee-0c7e-42d1-b0aa-2569ea952848"}
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "ea7078ee-0c7e-42d1-b0aa-2569ea952848", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-repetida-01"}
-{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-40531163", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
-{"servico": "fiscal", "evento": "duplicada_ignorada", "evento_id": "ea7078ee-0c7e-42d1-b0aa-2569ea952848", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
+{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01", "evento_id": "65f67b5c-bfe9-48c3-bbc3-9d8ecd6517d1"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "65f67b5c-bfe9-48c3-bbc3-9d8ecd6517d1", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-repetida-01"}
+{"servico": "relay-outbox", "evento": "queda_simulada_antes_de_marcar", "evento_id": "65f67b5c-bfe9-48c3-bbc3-9d8ecd6517d1"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "65f67b5c-bfe9-48c3-bbc3-9d8ecd6517d1", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "demo-repetida-01"}
+{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-39990343", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
+{"servico": "fiscal", "evento": "duplicada_ignorada", "evento_id": "65f67b5c-bfe9-48c3-bbc3-9d8ecd6517d1", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
 {"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
-{"servico": "notificacoes", "evento": "duplicada_ignorada", "evento_id": "ea7078ee-0c7e-42d1-b0aa-2569ea952848", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
+{"servico": "notificacoes", "evento": "duplicada_ignorada", "evento_id": "65f67b5c-bfe9-48c3-bbc3-9d8ecd6517d1", "pedido_id": "PED-0000000008", "correlation_id": "demo-repetida-01"}
 --> notas emitidas para PED-0000000008: 1
 
 ==============================================================================
@@ -164,20 +166,20 @@ Execute este comando na raiz do repositório.
 
 ```text
 $ python fluxo_integrado.py
-{"servico": "api-pedidos", "evento": "pedido_criado", "correlation_id": "aurora-integracao", "pedido_id": "PED-D592B39E92", "valor_total": "349.90"}
+{"servico": "api-pedidos", "evento": "pedido_criado", "correlation_id": "aurora-integracao", "pedido_id": "PED-ECCCCD4F1F", "valor_total": "349.90"}
 {"servico": "api-pedidos", "evento": "http", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 201}
-{"servico": "gateway", "evento": "encaminhado", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 201, "latencia_ms": 5.4}
-{"servico": "api-pedidos", "evento": "pedido_repetido", "correlation_id": "aurora-integracao", "pedido_id": "PED-D592B39E92"}
+{"servico": "gateway", "evento": "encaminhado", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 201, "latencia_ms": 5.2}
+{"servico": "api-pedidos", "evento": "pedido_repetido", "correlation_id": "aurora-integracao", "pedido_id": "PED-ECCCCD4F1F"}
 {"servico": "api-pedidos", "evento": "http", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 200}
-{"servico": "gateway", "evento": "encaminhado", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 200, "latencia_ms": 2.9}
-{"servico": "estoque", "evento": "reservado", "pedido_id": "PED-D592B39E92", "saldo": {"LIQ-0001": 4, "PAN-0420": 10, "FONE-0099": 1}}
-{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-D592B39E92", "correlation_id": "aurora-integracao", "evento_id": "3ab45a2b-5ed4-48c4-9064-6583afdbd09f"}
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "3ab45a2b-5ed4-48c4-9064-6583afdbd09f", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "aurora-integracao"}
-{"servico": "relay-outbox", "evento": "queda_simulada_antes_de_marcar", "evento_id": "3ab45a2b-5ed4-48c4-9064-6583afdbd09f"}
-{"servico": "relay-outbox", "evento": "publicado", "evento_id": "3ab45a2b-5ed4-48c4-9064-6583afdbd09f", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "aurora-integracao"}
-{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-13890527", "pedido_id": "PED-D592B39E92", "correlation_id": "aurora-integracao"}
-{"servico": "fiscal", "evento": "duplicada_ignorada", "evento_id": "3ab45a2b-5ed4-48c4-9064-6583afdbd09f", "pedido_id": "PED-D592B39E92", "correlation_id": "aurora-integracao"}
-{"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-D592B39E92", "correlation_id": "aurora-integracao"}
-{"servico": "notificacoes", "evento": "duplicada_ignorada", "evento_id": "3ab45a2b-5ed4-48c4-9064-6583afdbd09f", "pedido_id": "PED-D592B39E92", "correlation_id": "aurora-integracao"}
-PED-D592B39E92 | 2 cliques | 1 autorização | 2 publicações | 1 nota de R$ 349.90 | 1 aviso
+{"servico": "gateway", "evento": "encaminhado", "correlation_id": "aurora-integracao", "metodo": "POST", "caminho": "/v1/pedidos", "status": 200, "latencia_ms": 3.0}
+{"servico": "estoque", "evento": "reservado", "pedido_id": "PED-ECCCCD4F1F", "saldo": {"LIQ-0001": 4, "PAN-0420": 10, "FONE-0099": 1}}
+{"servico": "saga", "evento": "pedido_confirmado", "pedido_id": "PED-ECCCCD4F1F", "correlation_id": "aurora-integracao", "evento_id": "1ac34b2b-0b63-4a06-bcb5-bd98c14795b4"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "1ac34b2b-0b63-4a06-bcb5-bd98c14795b4", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "aurora-integracao"}
+{"servico": "relay-outbox", "evento": "queda_simulada_antes_de_marcar", "evento_id": "1ac34b2b-0b63-4a06-bcb5-bd98c14795b4"}
+{"servico": "relay-outbox", "evento": "publicado", "evento_id": "1ac34b2b-0b63-4a06-bcb5-bd98c14795b4", "topico": "aurora.pedidos.pedido-confirmado.v1", "correlation_id": "aurora-integracao"}
+{"servico": "fiscal", "evento": "nota_emitida", "numero": "NF-52381482", "pedido_id": "PED-ECCCCD4F1F", "correlation_id": "aurora-integracao"}
+{"servico": "fiscal", "evento": "duplicada_ignorada", "evento_id": "1ac34b2b-0b63-4a06-bcb5-bd98c14795b4", "pedido_id": "PED-ECCCCD4F1F", "correlation_id": "aurora-integracao"}
+{"servico": "notificacoes", "evento": "push_enviado", "pedido_id": "PED-ECCCCD4F1F", "correlation_id": "aurora-integracao"}
+{"servico": "notificacoes", "evento": "duplicada_ignorada", "evento_id": "1ac34b2b-0b63-4a06-bcb5-bd98c14795b4", "pedido_id": "PED-ECCCCD4F1F", "correlation_id": "aurora-integracao"}
+PED-ECCCCD4F1F | 2 cliques | 1 autorização | 2 publicações | 1 nota de R$ 349.90 | 1 aviso
 ```

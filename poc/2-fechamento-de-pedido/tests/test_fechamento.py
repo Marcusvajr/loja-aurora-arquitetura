@@ -1,5 +1,6 @@
 import json
 import time
+from decimal import Decimal
 
 import pytest
 from moto import mock_aws
@@ -86,6 +87,30 @@ def test_disjuntor_abre_e_falha_rapido_depois_fecha(s):
     time.sleep(0.35)
     assert s.saga.executar(pedido()) == "confirmado"
     assert s.saga.disjuntor.estado == "fechado"
+
+
+def test_recusa_na_recuperacao_fecha_disjuntor_sem_aprovar_pagamento(s):
+    disjuntor = s.saga.disjuntor
+    s.pagamento.modo = "fora_do_ar"
+    s.saga.executar(pedido())
+    assert disjuntor.estado == "aberto"
+
+    # Permite a chamada de teste sem esperar pelo relógio.
+    disjuntor.tempo_aberto_s = 0
+    s.pagamento.modo = "recusar"
+    p = pedido()
+    chamadas = s.pagamento.chamadas
+    assert s.saga.executar(p) == "cancelado"
+    assert s.pagamento.chamadas == chamadas + 1
+    assert s.banco.situacao(p["pedido_id"])[1] == "PAGAMENTO_RECUSADO"
+    assert p["pedido_id"] not in s.estoque.reservas
+    assert not s.pagamento.autorizacoes and not s.banco.pendentes_outbox()
+    assert (disjuntor.estado, disjuntor.falhas) == ("fechado", 0)
+
+    s.pagamento.modo = "fora_do_ar"
+    with pytest.raises(FalhaTransitoria):
+        disjuntor.chamar(lambda: s.pagamento.autorizar("PED-ABCDEF0123", Decimal("100.00")))
+    assert (disjuntor.estado, disjuntor.falhas) == ("fechado", 1)
 
 
 def test_prazo_esgotado_conta_como_falha(s):
