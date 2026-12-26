@@ -45,7 +45,7 @@ class ConsumidorIdempotente:
                 evento = self._validar(m["Body"])
                 self._tratar_uma_vez(evento)
             except MensagemInvalida as e:
-                # não apaga: a mensagem volta e, no 3º recebimento, o SQS a move para a DLQ
+                # Sem exclusão, o SQS encaminha à DLQ após o limite de recebimentos.
                 registrar(self.servico, "mensagem_invalida", recebimento=recebimento, erro=str(e)[:120])
                 continue
             self.mensageria.sqs.delete_message(QueueUrl=url, ReceiptHandle=m["ReceiptHandle"])
@@ -96,11 +96,16 @@ class ConsumidorNotificacao(ConsumidorIdempotente):
     servico, fila = "notificacoes", "aurora-notificacoes-pedido-confirmado"
 
     def ddl(self) -> str:
-        return "CREATE TABLE enviadas (pedido_id TEXT, canal TEXT);"
+        # Esta POC só envia a confirmação. Outros avisos precisam de uma chave por tipo.
+        return "CREATE TABLE enviadas (pedido_id TEXT, canal TEXT, PRIMARY KEY (pedido_id, canal));"
 
     def efeito(self, evento: dict) -> None:
-        self.db.execute("INSERT INTO enviadas VALUES (?, 'push')", (evento["dados"]["pedido_id"],))
-        registrar(self.servico, "push_enviado", pedido_id=evento["dados"]["pedido_id"], correlation_id=evento["correlation_id"])
+        pid = evento["dados"]["pedido_id"]
+        aviso = self.db.execute(
+            "INSERT INTO enviadas VALUES (?, 'push') ON CONFLICT(pedido_id, canal) DO NOTHING", (pid,)
+        )
+        if aviso.rowcount:
+            registrar(self.servico, "push_enviado", pedido_id=pid, correlation_id=evento["correlation_id"])
 
     def enviadas(self) -> list[tuple]:
         return self.db.execute("SELECT * FROM enviadas").fetchall()

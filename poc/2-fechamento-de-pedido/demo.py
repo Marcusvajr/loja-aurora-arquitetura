@@ -1,6 +1,7 @@
 """Demonstração dos cenários exigidos pela POC 2. Rode com: python demo.py"""
 import json
 import time
+import uuid
 
 from moto import mock_aws
 
@@ -67,10 +68,20 @@ with mock_aws():
     titulo("5. Mensagem repetida: o relay cai depois de publicar e republica -> uma só NF")
     p = pedido(cid="demo-repetida-01")
     s.saga.executar(p)
+    confirmacao = json.loads(s.banco.pendentes_outbox()[0][2])
     s.relay.publicar_pendentes(falhar_antes_de_marcar=True)   # publica e "cai" antes de marcar
     s.relay.publicar_pendentes()                              # ao voltar, publica de novo
     s.fiscal.processar_fila(); s.notificacao.processar_fila()
     print(f"--> notas emitidas para {p['pedido_id']}: {len(s.fiscal.notas(p['pedido_id']))}")
+
+    titulo("5.1. A mesma confirmação chega com outro evento_id")
+    confirmacao["evento_id"] = str(uuid.uuid4())
+    s.mensageria.publicar(json.dumps(confirmacao))
+    s.fiscal.processar_fila()
+    s.notificacao.processar_fila()
+    pid = p["pedido_id"]
+    avisos = s.notificacao.enviadas().count((pid, "push"))
+    print(f"--> {pid} | notas: {len(s.fiscal.notas(pid))} | avisos de confirmação: {avisos}")
 
     titulo("6. Mensagem inválida: 3 recebimentos e a mensagem vai para a DLQ")
     invalida = {"evento_id": "nao-e-uuid", "tipo": "PedidoConfirmado", "versao": 1, "dados": {"pedido_id": "PED-X"}}

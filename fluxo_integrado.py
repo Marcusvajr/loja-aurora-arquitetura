@@ -41,14 +41,16 @@ def demonstrar():
                "endereco_entrega": {"cep": "30130-000", "cidade": "Belo Horizonte", "uf": "MG"}}
     estado = sistema.saga.executar(entrada)
     assert estado == "confirmado" and sistema.pagamento.chamadas == 1
-    sistema.relay.publicar_pendentes(falhar_antes_de_marcar=True)
-    sistema.relay.publicar_pendentes()
+    publicacoes = sistema.relay.publicar_pendentes(falhar_antes_de_marcar=True)
+    assert publicacoes == 1 and len(sistema.banco.pendentes_outbox()) == 1
+    publicacoes += sistema.relay.publicar_pendentes()
+    assert publicacoes == 2 and not sistema.banco.pendentes_outbox()
     sistema.fiscal.processar_fila()
     sistema.notificacao.processar_fila()
     notas = sistema.fiscal.notas(pid)
     assert len(notas) == 1 and notas[0][2] == pedido["valor_total"]
     assert sistema.notificacao.enviadas() == [(pid, "push")]
-    print(f"{pid} | 2 cliques | 1 autorização | 2 publicações | 1 nota de R$ {notas[0][2]} | 1 aviso")
+    print(f"{pid} | 2 cliques | 1 autorização | {publicacoes} publicações | 1 nota de R$ {notas[0][2]} | 1 aviso")
 
 
 if __name__ == "__main__":

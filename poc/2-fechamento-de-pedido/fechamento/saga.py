@@ -57,6 +57,10 @@ class OrquestradorFechamento:
         try:
             autorizacao = com_novas_tentativas(autorizar, nome="pagamento.autorizar")
         except PagamentoRecusado:
+            if incerto:
+                # A recusa da nova tentativa não esclarece a autorização anterior.
+                self.banco.passo(pid, "autorizar_pagamento", "recusa após perda de resposta")
+                return self._encerrar(pid, cid, "requer_intervencao", "PAGAMENTO_INDETERMINADO")
             self.banco.passo(pid, "autorizar_pagamento", "recusado")
             return self._compensar(pid, cid, "PAGAMENTO_RECUSADO")
         except (DisjuntorAberto, FalhaTransitoria) as e:

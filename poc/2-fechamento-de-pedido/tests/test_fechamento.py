@@ -5,6 +5,8 @@ import pytest
 from moto import mock_aws
 
 from fechamento.montagem import montar, pedido
+from fechamento.resiliencia import FalhaTransitoria, PrazoEsgotado
+from fechamento.servicos_simulados import PagamentoRecusado
 
 
 @pytest.fixture
@@ -26,6 +28,44 @@ def test_pagamento_recusado_libera_estoque(s):
     s.pagamento.modo = "recusar"
     assert s.saga.executar(pedido()) == "cancelado"
     assert s.estoque.saldo["LIQ-0001"] == antes
+    assert not s.banco.pendentes_outbox()
+
+
+def test_recusa_apos_resposta_perdida_preserva_reserva(s, monkeypatch):
+    p = pedido()
+    pid = p["pedido_id"]
+    autorizar = s.pagamento.autorizar
+
+    def resposta_inconsistente(pedido_id, valor):
+        if pedido_id not in s.pagamento.autorizacoes:
+            autorizar(pedido_id, valor)
+            raise PrazoEsgotado("resposta da primeira autorização perdida")
+        raise PagamentoRecusado("recusa na nova tentativa")
+
+    monkeypatch.setattr(s.pagamento, "autorizar", resposta_inconsistente)
+    assert s.saga.executar(p) == "requer_intervencao"
+    assert s.banco.situacao(pid)[1] == "PAGAMENTO_INDETERMINADO"
+    assert pid in s.estoque.reservas and pid in s.pagamento.autorizacoes
+    assert not s.banco.pendentes_outbox()
+
+
+def test_reserva_sem_resposta_nao_inicia_pagamento(s, monkeypatch):
+    p = pedido()
+    pid = p["pedido_id"]
+    reservar = s.estoque.reservar
+    tentativas = []
+
+    def reservar_sem_resposta(pedido_id, itens):
+        tentativas.append(pedido_id)
+        reservar(pedido_id, itens)
+        raise FalhaTransitoria("resposta do estoque perdida")
+
+    monkeypatch.setattr(s.estoque, "reservar", reservar_sem_resposta)
+    assert s.saga.executar(p) == "requer_intervencao"
+    assert tentativas == [pid] * 3
+    assert s.banco.situacao(pid)[1] == "RESERVA_INDETERMINADA"
+    assert s.estoque.saldo["LIQ-0001"] == 4 and pid in s.estoque.reservas
+    assert s.pagamento.chamadas == 0 and not s.banco.pendentes_outbox()
 
 
 def test_estoque_insuficiente_cancela_sem_chamar_pagamento(s):
@@ -143,12 +183,75 @@ def test_formato_invalido_vai_para_dlq(s, campo):
     assert len(s.mensageria.mensagens_na_dlq(s.fiscal.fila)) == 1
 
 
-def test_nova_publicacao_do_mesmo_pedido_nao_duplica_nota(s):
+def test_nova_publicacao_do_mesmo_pedido_nao_duplica_nota_nem_aviso(s):
     import uuid
-    s.saga.executar(pedido())
+    p = pedido()
+    s.saga.executar(p)
     evento = json.loads(s.banco.pendentes_outbox()[0][2])
     s.relay.publicar_pendentes()
     evento["evento_id"] = str(uuid.uuid4())
     s.mensageria.publicar(json.dumps(evento))
     s.fiscal.processar_fila()
+    s.notificacao.processar_fila()
     assert len(s.fiscal.notas()) == 1
+    assert s.notificacao.enviadas() == [(p["pedido_id"], "push")]
+
+
+def test_queda_apos_gravar_aviso_antes_de_excluir_mensagem(s, monkeypatch):
+    p = pedido()
+    s.saga.executar(p)
+    s.relay.publicar_pendentes()
+
+    def falha_ao_excluir(**kwargs):
+        raise ConnectionError("falha simulada antes de excluir a mensagem")
+
+    with monkeypatch.context() as m:
+        m.setattr(s.mensageria.sqs, "delete_message", falha_ao_excluir)
+        with pytest.raises(ConnectionError):
+            s.notificacao.processar_fila()
+    assert s.notificacao.enviadas() == [(p["pedido_id"], "push")]
+    with monkeypatch.context() as m:
+        def efeito_duplicado(evento):
+            pytest.fail("A inbox deveria impedir uma segunda chamada ao efeito")
+
+        m.setattr(s.notificacao, "efeito", efeito_duplicado)
+        s.notificacao.processar_fila()
+    assert s.notificacao.enviadas() == [(p["pedido_id"], "push")]
+    fila = s.mensageria.filas[s.notificacao.fila]
+    assert not s.mensageria.sqs.receive_message(QueueUrl=fila).get("Messages")
+
+
+def test_falha_fiscal_isolada_e_reprocessamento_da_dlq(s, monkeypatch):
+    p = pedido()
+    s.saga.executar(p)
+    evento_id, _, corpo = s.banco.pendentes_outbox()[0]
+    s.relay.publicar_pendentes()
+
+    def fiscal_indisponivel(evento):
+        raise RuntimeError("emissor fiscal indisponível")
+
+    with monkeypatch.context() as m:
+        m.setattr(s.fiscal, "efeito", fiscal_indisponivel)
+        for _ in range(3):
+            with pytest.raises(RuntimeError, match="emissor fiscal"):
+                s.fiscal.processar_fila()
+    s.fiscal.processar_fila()  # O Moto avalia o limite na leitura seguinte.
+    s.notificacao.processar_fila()
+    assert s.banco.situacao(p["pedido_id"]) == ("confirmado", None)
+    assert not s.fiscal.notas()
+    assert s.notificacao.enviadas() == [(p["pedido_id"], "push")]
+    assert not s.mensageria.mensagens_na_dlq(s.notificacao.fila)
+
+    # Reenvio manual só para o Fiscal, preservando o evento original.
+    sqs = s.mensageria.sqs
+    dlq = s.mensageria.dlqs[s.fiscal.fila]
+    fila = s.mensageria.filas[s.fiscal.fila]
+    mensagem, = sqs.receive_message(QueueUrl=dlq)["Messages"]
+    assert mensagem["Body"] == corpo
+    sqs.send_message(QueueUrl=fila, MessageBody=mensagem["Body"])
+    sqs.delete_message(QueueUrl=dlq, ReceiptHandle=mensagem["ReceiptHandle"])
+    s.fiscal.processar_fila()
+    assert len(s.fiscal.notas(p["pedido_id"])) == 1
+    assert s.fiscal.db.execute("SELECT evento_id FROM inbox").fetchall() == [(evento_id,)]
+    assert not sqs.receive_message(QueueUrl=s.mensageria.filas[s.notificacao.fila]).get("Messages")
+    assert s.pagamento.chamadas == 1
