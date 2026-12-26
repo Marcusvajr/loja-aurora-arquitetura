@@ -47,7 +47,7 @@ O volume estimado é de 3 mil pedidos por dia × 4 eventos × 30 dias, ou 360 mi
 ## Evidências
 
 - [Caso LinkedIn no Módulo 5](https://marco-mendes.github.io/arquitetura-software/modulo-5-eventos/casos-reais/) e [aplicação à Loja Aurora](../docs/6-eventos.md).
-- A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) usa um [tópico padrão e duas filas com DLQs](../poc/2-fechamento-de-pedido/fechamento/mensageria.py) no Moto. A republicação gera uma nota e uma notificação. Uma mensagem inválida vai para a DLQ após três recebimentos.
+- A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) usa um [tópico padrão e duas filas com DLQs](../poc/2-fechamento-de-pedido/fechamento/mensageria.py) no Moto. A republicação gera uma nota e uma notificação. Uma mensagem inválida vai para a DLQ após três recebimentos. Nos [testes de recuperação](../poc/2-fechamento-de-pedido/tests/test_fechamento.py), a falha do Fiscal não impede o aviso ao cliente. O reenvio à fila fiscal preserva o identificador do evento e evita acionar os demais consumidores.
 - A POC executa o outbox somente em Pedidos. Ela não mede ordenação FIFO nem executa o módulo de Entrega. Para validar a proposta, inverter a chegada da nota e da confirmação em homologação, repetir uma delas e verificar se há uma única solicitação de coleta. Repetir com cancelamento registrado antes da coleta e verificar se ela fica bloqueada.
 - [`pedido-confirmado.yaml`](../docs/pedido-confirmado.yaml): contrato validado pelos consumidores da POC 2.
 

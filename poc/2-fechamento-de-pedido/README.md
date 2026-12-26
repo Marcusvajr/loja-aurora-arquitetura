@@ -31,7 +31,7 @@ sequenceDiagram
         end
     else Resultado ainda desconhecido
         S->>B: requer_intervencao, manter reserva
-    else Recusa ou falha sem autorização
+    else Recusa definitiva ou falha sem autorização
         S->>E: Liberar reserva
     end
     opt Foi preciso liberar a reserva
@@ -43,7 +43,7 @@ sequenceDiagram
     end
 ```
 
-**Texto alternativo:** o desenho acompanha um pedido com reserva confirmada. Uma recusa exige a devolução do saldo. Se a confirmação local falhar depois da autorização, a devolução só ocorre após o estorno. Se o resultado do pagamento ou do estorno for incerto, a reserva permanece para conciliação. Uma falha ao liberar o saldo também exige intervenção.
+**Texto alternativo:** o desenho acompanha um pedido com reserva confirmada. Uma recusa definitiva exige a devolução do saldo. Se a confirmação local falhar depois da autorização, a devolução só ocorre após o estorno. Se o resultado do pagamento ou do estorno for incerto, a reserva permanece para conciliação. Uma falha ao liberar o saldo também exige intervenção.
 
 *Figura 1 — Fechamento com reserva confirmada na POC 2. Fonte: projeto Loja Aurora.*
 
@@ -85,15 +85,21 @@ python demo.py
 - **Orquestração.** O fechamento tem passos com compensação e um estado que o atendimento precisa consultar (incidente I6). Um orquestrador deixa o histórico de cada pedido em um só lugar (`saga_passos`).
 - **Chave de idempotência no provedor.** O `pedido_id` vai como chave de idempotência para o provedor de pagamento. Assim, uma nova tentativa depois de um prazo esgotado não gera uma segunda autorização (incidente I2).
 - **Outbox.** O evento é gravado na mesma transação da mudança de situação do pedido. O relay publica depois e pode publicar mais de uma vez, por isso os consumidores são idempotentes.
-- **Inbox.** Cada consumidor grava o `evento_id` e o efeito de negócio na mesma transação. Um evento repetido viola a chave primária e é ignorado.
+- **Inbox.** Cada consumidor grava o `evento_id` e o efeito de negócio na mesma transação. O mesmo identificador é ignorado na reentrega. Se a confirmação chegar com outro identificador, as chaves de negócio limitam o resultado a uma nota por pedido e um aviso de confirmação por pedido e canal.
 - **Mensagem inválida não é apagada.** O SQS a entrega de novo e, após três recebimentos sem sucesso, a move para a DLQ, onde fica para análise sem bloquear a fila.
-- **`requer_intervencao`.** Quando a compensação também falha, o pedido não é dado como cancelado. Ele fica em um estado próprio, com alerta no log, para o atendimento conferir a reserva.
+- **`requer_intervencao`.** Uma reserva ou autorização sem resposta e uma falha na compensação exigem conferência pelo atendimento. O histórico registra a etapa e o motivo.
 
 ## Falhas que exigem conferência
 
-Se o prazo expira, o provedor ainda pode concluir a autorização. O simulador mantém a reserva em `requer_intervencao` até a conferência. Se o pagamento foi autorizado e a transação de confirmação falha, a SAGA tenta estornar antes de liberar o estoque. O teste força uma falha no INSERT do outbox e verifica os dois resultados possíveis do estorno.
+Se o prazo expira, o provedor ainda pode concluir a autorização. Uma recusa na tentativa seguinte não resolve a dúvida sobre a primeira chamada. O simulador mantém a reserva em `requer_intervencao` até a conferência. Se o pagamento foi autorizado e a transação de confirmação falha, a SAGA tenta estornar antes de liberar o estoque. O teste força uma falha no INSERT do outbox e verifica os dois resultados possíveis do estorno.
 
 No teste de estoque, 16 trabalhadores processam 1.000 tentativas contra uma unidade em memória. A trava cobre a verificação e a reserva. O teste de inbox simula uma falha antes da emissão e verifica se a mensagem pode ser processada outra vez. O identificador da nota é fictício.
+
+## Como conferir a recuperação
+
+O cenário 5 do `demo.py` repete o mesmo evento. O cenário 5.1 muda apenas o `evento_id`. Nos dois casos, o pedido termina com uma nota e um aviso. O cenário 6 envia uma mensagem inválida e mostra a DLQ fiscal.
+
+Para repetir o teste de falha isolada, execute `python -m pytest -v -k falha_fiscal_isolada` na pasta desta POC. O teste simula três falhas do Fiscal e verifica se Notificações continua funcionando. Depois, reenvia o evento original apenas à fila fiscal e confere a nota, a *inbox* e a quantidade de chamadas ao pagamento. O aviso é um registro local em SQLite.
 
 ## Simplificações
 

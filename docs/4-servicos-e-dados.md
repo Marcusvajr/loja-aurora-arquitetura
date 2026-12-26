@@ -130,7 +130,7 @@ stateDiagram-v2
     autorizado --> estornando: gravação revertida
     estornando --> compensando: estorno concluído
     estornando --> requer_intervencao: estorno pendente
-    estoque_reservado --> compensando: recusa ou falha sem autorização
+    estoque_reservado --> compensando: recusa definitiva ou falha sem autorização
     compensando --> cancelado: estoque liberado
     compensando --> requer_intervencao: liberação falhou após 3 tentativas
     confirmado --> [*]
@@ -142,7 +142,7 @@ stateDiagram-v2
 
 *Figura 3 — Estados do pedido na SAGA de fechamento. Fonte: projeto Loja Aurora.*
 
-**Leitura textual da figura:** o pedido começa em `recebido`. Se a conferência de preço e frete falhar ou faltar saldo, o fluxo termina antes do pagamento. Se a reserva ficar sem resposta, o atendimento precisa verificar o estoque. Com a reserva confirmada, a SAGA solicita a autorização e só confirma a venda quando consegue gravar o pedido e o evento juntos. Uma recusa exige liberar o estoque. Se a gravação falhar após a autorização, o estorno deve ocorrer antes dessa liberação. Uma reserva ou autorização incerta, um estorno pendente ou uma falha ao devolver o saldo levam a `requer_intervencao`. As saídas desse estado representam a conciliação proposta para a operação. A POC 2 registra a pendência e encerra a execução nesse ponto.
+**Leitura textual da figura:** o pedido começa em `recebido`. Se a conferência de preço e frete falhar ou faltar saldo, o fluxo termina antes do pagamento. Se a reserva ficar sem resposta, o atendimento precisa verificar o estoque. Com a reserva confirmada, a SAGA solicita a autorização e só confirma a venda quando consegue gravar o pedido e o evento juntos. Uma recusa definitiva permite liberar o estoque. Se uma tentativa anterior ficou sem resposta, uma recusa posterior pode deixar a primeira autorização em aberto. Se a gravação falhar após a autorização, o estorno deve ocorrer antes dessa liberação. Uma reserva ou autorização incerta, um estorno pendente ou uma falha ao devolver o saldo levam a `requer_intervencao`. As saídas desse estado representam a conciliação proposta para a operação. A POC 2 registra a pendência e encerra a execução nesse ponto.
 
 ### Como interpretar as pendências no atendimento
 
@@ -152,13 +152,13 @@ A [SAGA da POC 2](../poc/2-fechamento-de-pedido/fechamento/saga.py) registra uma
 | --- | --- | --- |
 | `PRECO_DIVERGENTE` ou `PRECO_NAO_CONFIRMADO` (proposta, fora da POC 2) | `cancelado` | Não há reserva nem cobrança. Orientar o cliente a atualizar o carrinho e comprar de novo com outra chave. |
 | `RESERVA_INDETERMINADA` | `requer_intervencao` | A resposta do Estoque não chegou após as tentativas. Consultar a reserva pelo `pedido_id` antes de liberar o saldo. A SAGA ainda não chamou o pagamento. |
-| `PAGAMENTO_INDETERMINADO` | `requer_intervencao` | O provedor pode ter autorizado a operação após o prazo. Manter a reserva e consultar o provedor com a mesma referência. Se a autorização e a reserva forem válidas, retomar a confirmação. |
+| `PAGAMENTO_INDETERMINADO` | `requer_intervencao` | A autorização pode ter ocorrido mesmo sem resposta. Uma recusa na segunda tentativa não descarta a primeira autorização. Manter a reserva e consultar o provedor pelo `pedido_id`. Se a autorização e a reserva forem válidas, retomar a confirmação. |
 | `ESTORNO_PENDENTE` | `requer_intervencao` | A gravação falhou depois da autorização e o estorno ficou sem confirmação. Manter a reserva até conciliar a operação com o provedor. |
 | `CONFIRMACAO_FALHOU` | `cancelado` quando a compensação termina | A transação local foi revertida. A SAGA conseguiu estornar o pagamento e liberar o estoque. Conferir o histórico antes de orientar uma nova compra. |
 
 Se a liberação da reserva também falhar, a SAGA acrescenta `COMPENSACAO_FALHOU` ao motivo inicial e mantém `requer_intervencao`. Por exemplo, `CONFIRMACAO_FALHOU; COMPENSACAO_FALHOU` indica que o estorno foi concluído e que a reserva ainda precisa de conferência.
 
-A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) exercita a recusa, o timeout, a falha de gravação, o estorno e a falha de compensação. A consulta ao provedor e a retomada manual são passos propostos. Se o banco estiver inacessível, a recuperação precisa varrer pedidos não concluídos ao restabelecer a conexão.
+A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) exercita a perda da resposta do Estoque, a recusa definitiva, o prazo esgotado no pagamento, a recusa após uma autorização sem resposta, a falha de gravação, o estorno e a falha de compensação. A consulta ao provedor e a retomada manual são passos propostos. Se o banco estiver inacessível, a recuperação precisa varrer pedidos não concluídos ao restabelecer a conexão.
 
 **Proteção contra pedido duplicado (I2) em três pontos:** a `Idempotency-Key` na API (POC 1), o `pedido_id` como chave de idempotência na reserva de estoque e o `pedido_id` como chave de idempotência enviada ao provedor de pagamento (POC 2). Uma nova tentativa em qualquer ponto não gera um segundo efeito.
 
@@ -171,7 +171,7 @@ Toda chamada síncrona tem prazo. Sem prazo, uma dependência lenta prende as co
 | Gateway → Pedidos | 2 s | O gateway não repete. O cliente mantém a chave ao repetir o POST | Não | `502` em falha de comunicação ou `504` se o prazo esgotar |
 | Pedidos → Vitrine (conferir preço e frete) | 500 ms | 3 tentativas com intervalos de 50 e 100 ms | Sim | Cancelar antes da reserva |
 | Pedidos → Estoque (reservar) | 500 ms | 3 tentativas com intervalos de 50 e 100 ms | Sim | Sem saldo, cancelar. Sem resposta, conciliar a reserva |
-| Pedidos → Pagamentos (autorizar) | 3 s (na POC, 0,5 s) | 3 tentativas com o mesmo `pedido_id` | Sim, abre com 5 falhas seguidas ou 50% em 20 chamadas | Recusa libera o estoque. Resultado incerto mantém a reserva |
+| Pedidos → Pagamentos (autorizar) | 3 s (na POC, 0,5 s) | 3 tentativas com o mesmo `pedido_id` | Sim, abre com 5 falhas seguidas ou 50% em 20 chamadas | Recusa definitiva libera o estoque. Resultado incerto mantém a reserva |
 | Pedidos → Estoque (liberar) | 500 ms | 3 vezes | Não | Pedido em `requer_intervencao` |
 | Vitrine → Pós-venda (cotar frete) | 3,5 s | Não repete, porque o Pós-venda já repete | Sim | Usar a cópia vigente se houver cobertura. Caso contrário, bloquear a compra sem cotação válida (C6) |
 | Pós-venda → Transportadora (cotar) | 1,5 s | 2 tentativas no total | Sim | Usar a tabela vigente para compras elegíveis (C6) |

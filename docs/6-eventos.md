@@ -105,7 +105,9 @@ Em Estoque, a reserva e o `EstoqueAlterado` com a nova versão do saldo entram n
 
 A transação da *inbox* cobre o banco local. Uma API externa exige suporte a idempotência ou conciliação. A [POC 2](../poc/2-fechamento-de-pedido/evidencia.md) mostra o *relay* caindo depois de publicar, o evento chegando duas vezes e o consumidor fiscal emitindo uma só nota.
 
-Na POC 2, a tabela de notas também exige que o `pedido_id` seja único. A chave da inbox evita processar duas vezes o mesmo `evento_id`. A restrição por pedido evita uma segunda nota se o produtor repetir a confirmação com outro `evento_id`. Essa regra vale para o cenário de uma nota por pedido da demonstração.
+Na POC 2, a *inbox* impede que o mesmo `evento_id` gere outro efeito, inclusive se o consumidor cair depois de gravar e antes de excluir a mensagem da fila. Se o produtor gerar outro identificador para a mesma confirmação, a *inbox* aceita o novo evento. Nesse caso, o Fiscal limita a emissão a uma nota por `pedido_id` e Notificações registra uma confirmação por pedido e canal.
+
+Essa chave de Notificações funciona porque a demonstração só consome `PedidoConfirmado.v1`. Em produção, o identificador da operação também deve distinguir o tipo de aviso. Assim, a confirmação da compra não bloqueia o aviso de despacho do mesmo pedido.
 
 Os tópicos FIFO também descartam duplicadas num intervalo de 5 minutos, mas isso não substitui a *inbox*: uma republicação depois de 5 minutos, ou uma reentrega por prazo de visibilidade esgotado, passaria.
 
@@ -119,7 +121,11 @@ Cada fila de consumidor tem uma DLQ (*dead letter queue*). Uma mensagem que falh
 | Emissor de NF-e fora do ar | Sim, se a indisponibilidade persistir após três recebimentos | Aguardar recuperação e reprocessar sem duplicar a emissão |
 | Erro de programação no consumidor | Sim, depois de 3 recebimentos | Precisa de correção e reprocessamento |
 
-**Operação da DLQ:** um alarme dispara assim que qualquer DLQ tem uma mensagem. O time dono analisa, corrige a causa e reenvia a mensagem para a fila original com a função de *redrive* do SQS. Como os consumidores são idempotentes, reenviar não duplica efeito. Mensagens na DLQ ficam guardadas por 14 dias. A POC 2 mostra uma mensagem inválida indo para a DLQ do Fiscal depois de 3 recebimentos.
+**Recuperação da fila.** A proposta prevê alarme na primeira mensagem da DLQ e retenção de 14 dias. O time responsável identifica a causa e confere o histórico do pedido. Se houver um cancelamento posterior, o Fiscal precisa conciliá-lo antes de emitir uma nota atrasada. Uma mensagem fora do contrato exige corrigir os dados na origem antes do reenvio.
+
+Quando a falha for temporária e o evento continuar válido, o time reenvia a mensagem apenas à fila afetada, preservando o `evento_id`. Republicar no tópico entregaria outra cópia aos consumidores que já concluíram o trabalho. O atendimento confere a situação do pedido, o registro na *inbox* e o efeito esperado.
+
+No [teste de recuperação da POC 2](../poc/2-fechamento-de-pedido/tests/test_fechamento.py), o Fiscal falha três vezes. O pedido permanece confirmado e Notificações registra um aviso. Após a recuperação, o teste copia a mensagem da DLQ para a fila fiscal no Moto e só então remove a cópia da DLQ. O resultado é uma nota, sem nova autorização de pagamento. O teste simula o reenvio manual. O *redrive* gerenciado do SQS e a ordem FIFO ainda precisam de validação em homologação.
 
 ## 6.8 Tecnologia de mensageria
 
