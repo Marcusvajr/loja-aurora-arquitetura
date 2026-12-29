@@ -42,7 +42,7 @@ A [Parte 1](docs/1-contexto-e-qualidade.md) identifica os incidentes de I1 a I6 
 
 ## Provas de conceito
 
-Validadas com Python 3.13.17 no Windows, sem Docker e sem conta na AWS. Cada pasta tem um `README.md` com os comandos e um `evidencia.md` com a saída copiada do terminal.
+As três POCs rodam sem Docker e sem conta na AWS. A execução de 29/12 usou Python 3.12.16 no Linux. As evidências anteriores das POCs 1 e 2 foram coletadas com Python 3.13.17 no Windows. Cada pasta tem um `README.md` com os comandos e um `evidencia.md` com a saída copiada do terminal.
 
 | POC | O que mostra | Pasta |
 | --- | --- | --- |
@@ -66,6 +66,6 @@ Em Linux ou macOS, use `python3 -m venv .venv` e substitua o caminho do executá
 | --- | --- | --- |
 | [API e gateway](poc/1-api-de-pedidos/evidencia.md) | 20 testes. Dez chamadas concorrentes criaram um único pedido. A repetição após a perda da resposta recuperou o mesmo pedido | Gateway em Python, JWT local e SQLite em memória |
 | [Fechamento e ensaio integrado](poc/2-fechamento-de-pedido/evidencia.md) | 21 testes. No ensaio adicional, dois cliques e duas publicações resultaram em uma autorização, uma nota e um aviso | Adaptador local entre POCs, estoque e pagamentos simulados, SNS e SQS padrão no Moto |
-| [Miniaturas](poc/3-implantacao/evidencia.md) | 7 testes. Uma foto de 1.600 × 1.200 gerou WebP de 256 × 192. O arquivo corrompido foi para a DLQ | Handler chamado localmente com S3 e SQS no Moto |
+| [Miniaturas](poc/3-implantacao/evidencia.md) | 12 testes. Uma foto de 1.600 × 1.200 gerou WebP de 256 × 192. As fotos de mesmo nome com extensões diferentes mantiveram saídas distintas. O arquivo corrompido foi para a DLQ | Handler chamado localmente com S3 e SQS no Moto |
 
-Em 26/12/2026, os 48 testes passaram e o fluxo integrado foi concluído no Windows. As propostas de infraestrutura, prazos, capacidade, SLOs e custo dependem de validação em ambiente representativo. A POC 3 segue a opção B. Não houve implantação na AWS.
+Em 29/12/2026, os **53 testes** passaram no Linux. O fluxo integrado terminou com uma autorização, uma nota e um aviso após dois cliques e duas publicações do evento. O [template SAM](poc/3-implantacao/infra/template.yaml) passou pela validação estática para São Paulo. As propostas de infraestrutura, prazos, capacidade, SLOs e custo dependem de validação em ambiente representativo. A POC 3 segue a opção B. Não houve implantação na AWS.

@@ -6,7 +6,7 @@
 
 ## Contexto
 
-O ADR-003 definiu cinco serviços, mais o gateway e dois BFFs. Cada componente contínuo precisa rodar com pelo menos duas réplicas, escalar no pico de 120 pedidos por minuto (com o catálogo estimado em cerca de 1.000 visualizações por segundo) e ser implantado pela esteira (ADR-004). A equipe tem 15 pessoas e nenhum time de infraestrutura. Este registro decide o modelo de execução, o provedor, a região e a estratégia de zonas. A estratégia de *rollout* e os detalhes da esteira estão na Parte 7.
+O ADR-003 definiu cinco serviços, mais o gateway e dois BFFs. Cada componente contínuo precisa rodar com pelo menos duas réplicas, escalar no pico de 120 pedidos por minuto (com o catálogo estimado em cerca de 1.000 visualizações por segundo) e ser implantado pela esteira (ADR-004). A equipe tem 15 pessoas e nenhum time de infraestrutura. Este registro decide o modelo de execução, o provedor, a região e a estratégia de zonas. O dimensionamento se aplica à arquitetura de destino. A [Parte 7](../docs/7-nuvem-e-implantacao.md) detalha a esteira e a reversão por modelo de execução.
 
 ## Forças
 
@@ -22,14 +22,14 @@ O ADR-003 definiu cinco serviços, mais o gateway e dois BFFs. Cada componente c
 | --- | --- | --- | --- | --- |
 | EC2 | Grupos por zona ampliam a capacidade conforme novas máquinas ficam prontas. | As instâncias mínimas continuam ligadas fora do pico. | A equipe atualiza o sistema operacional e as imagens das máquinas. | Cada serviço pode ter seu grupo de máquinas, com uma imagem de máquina por serviço. |
 | EKS | Pods podem aumentar rapidamente se os nós tiverem capacidade livre. | A capacidade mínima e o plano de controle geram custo mesmo com pouco tráfego. | A equipe gerencia versões do cluster, rede e complementos. | Cada serviço tem seu `Deployment`. Os times compartilham a versão do cluster. |
-| ECS e Lambda | Tarefas contínuas recebem pedidos e funções processam lotes de fotos por evento. | As réplicas mínimas têm custo contínuo. A geração de miniaturas varia com o uso. | A equipe mantém imagens, permissões e alarmes. O provedor administra os servidores. | Cada serviço ou função é publicado pela própria esteira. |
+| ECS e Lambda | Tarefas em zonas distintas atendem pedidos. A fila absorve as fotos até que a função consiga processá-las. | As réplicas mínimas têm custo contínuo. A geração de miniaturas varia com o uso. | A equipe mantém imagens, permissões e alarmes. O provedor administra os servidores. | Cada serviço ou função é publicado pela própria esteira. |
 | Tudo em Lambda | A concorrência cresce com as chamadas, mas a partida a frio pode afetar o p95. | Sem capacidade provisionada, o custo de execução cai nos períodos sem chamadas. | A equipe controla concorrência e conexões ao banco para evitar sobrecarga no pico. | Cada função é publicada sozinha, mas um serviço se divide em várias funções para coordenar. |
 
 Manter as APIs prontas reduz o risco de atraso no checkout, ao custo de réplicas ativas fora do pico. Para as miniaturas, o intervalo entre lotes favorece pagar por execução.
 
 ## Decisão
 
-Adotar ECS com Fargate para as APIs e consumidores e Lambda para tarefas por evento, na região `sa-east-1` com três zonas de disponibilidade, banco RDS Multi-AZ e *backups* em uma segunda região. Os consumidores mantêm uma base regular e usam Fargate Spot para absorver o excesso.
+Adotar ECS com Fargate para as APIs e consumidores e Lambda para tarefas por evento, na região `sa-east-1` com três zonas de disponibilidade, banco RDS Multi-AZ e *backups* em uma segunda região. O Pós-venda mantém a cotação e o consumo regular em tarefas sob demanda. Apenas a expansão dos consumidores pode usar Fargate Spot. A Lambda processa fotos em lotes de até 10 mensagens. O limite proposto de 20 execuções simultâneas protege a capacidade das outras funções, mas pode aumentar o tempo de espera na fila.
 
 O **iFood** precisou atender aos picos do almoço e do jantar sem manter toda a capacidade no período de menor movimento. A Aurora tem picos em datas comerciais. O princípio aproveitável é separar a carga regular da capacidade temporária. A equipe pode avaliar desconto para a base depois de medir o uso. Para o fechamento, a expansão usa capacidade sob demanda. Somente consumidores que toleram reentrega usam Spot na expansão.
 
@@ -46,13 +46,14 @@ O iFood passou a operar Kubernetes em outra escala. Com cinco serviços e sem eq
 
 - [Caso iFood no Módulo 6](https://marco-mendes.github.io/arquitetura-software/modulo-6-nuvem/casos-reais/) e [aplicação à Loja Aurora](../docs/7-nuvem-e-implantacao.md).
 - [POC 3](../poc/3-implantacao/evidencia.md): função acionada por evento gerando miniatura e mandando a mensagem inválida para a DLQ, com a infraestrutura descrita como código em [`template.yaml`](../poc/3-implantacao/infra/template.yaml).
-- O [teste de lote misto](../poc/3-implantacao/tests/test_funcao.py) verifica se uma falha preserva as fotos processadas com sucesso. A execução usa Moto. Não houve implantação na AWS.
-- Na [estimativa de capacidade](../docs/7-nuvem-e-implantacao.md), uma tarefa atende, por hipótese, 100 requisições por segundo. A Vitrine precisaria de 5 tarefas para 402 requisições por segundo ou 14 para 1.302. O ensaio deve incluir a perda de uma zona, pois o total de tarefas saudáveis pode cair abaixo da demanda.
+- Os [testes no Moto](../poc/3-implantacao/tests/test_funcao.py) cobrem lote misto, reentrega e fotos de mesmo nome com extensões distintas. O [teste do SAM](../poc/3-implantacao/tests/test_infra.py) confere a ligação entre os recursos. Não houve implantação na AWS.
+- Na [estimativa de capacidade](../docs/7-nuvem-e-implantacao.md), uma tarefa atende, por hipótese, 100 requisições por segundo. Incluindo o frete, a Vitrine precisaria de 5 tarefas para 408 requisições por segundo ou 14 para 1.308. Com 21 tarefas distribuídas igualmente pelas três zonas, restariam 14 após perder uma zona. Se os dois caches estiverem frios, o teto inicial de 24 não cobre ao mesmo tempo o pico e essa falha.
 
 ## Revisão
 
 A equipe deve reavaliar a decisão nestas situações.
 
+- Se o ensaio de perda de zona ultrapassar 300 ms no p95 da página de produto ou 800 ms no registro do pedido, rever primeiro a distribuição das tarefas, os caches e os limites de escala.
 - A operação ultrapassa 15 serviços ou ganha uma equipe dedicada à plataforma. Comparar o custo de operar EKS com o de manter o ECS.
 - O custo por pedido sobe por dois trimestres seguidos sem aumento no volume. Separar o gasto fixo com as tarefas do gasto variável com as funções.
 - O teste de recuperação não atinge o RTO de quatro horas ou o RPO de quinze minutos, ou a operação exige continuidade durante a perda da região. Rever a estratégia de recuperação antes de contratar uma segunda região ativa.

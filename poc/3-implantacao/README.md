@@ -17,7 +17,7 @@ flowchart TB
     imp["Importação do catálogo"] -->|"produtos/SKU/foto.jpg"| orig[("S3 · originais")]
     orig -->|"ObjectCreated"| fila["SQS · eventos"]
     fila -->|"até 10 mensagens"| fn["Função de miniaturas"]
-    fn -->|"foto-256.webp"| mini[("S3 · miniaturas")]
+    fn -->|"foto.jpg-256.webp"| mini[("S3 · miniaturas")]
     fn -.->|"identificadores com falha"| fila
     fila -->|"3 recebimentos sem sucesso"| dlq["DLQ"]
     dlq -.->|"mensagem visível"| alarme["Alarme previsto no SAM"]
@@ -37,14 +37,16 @@ flowchart TB
 ├── infra/
 │   ├── template.yaml       infraestrutura como código (AWS SAM): buckets, fila, DLQ, função, alarme
 │   └── recursos.py         simula buckets, notificações e filas
-├── tests/test_funcao.py    testes de miniatura, lote misto e DLQ
+├── tests/
+│   ├── test_funcao.py      miniatura, reentrega, lote misto e DLQ
+│   └── test_infra.py       conferência das ligações no template SAM
 ├── demo.py                 upload válido e upload corrompido
 └── evidencia.md            saída das execuções
 ```
 
 ## Como executar
 
-Use Python 3.13, versão usada na validação. Execute nesta pasta. No PowerShell, use os comandos abaixo. No Linux ou macOS, troque a linha de ativação por `source .venv/bin/activate`.
+Use Python 3.12 ou 3.13. A revisão mais recente usou a versão 3.12, como no SAM. Execute nesta pasta. No PowerShell, use os comandos abaixo. No Linux ou macOS, troque a linha de ativação por `source .venv/bin/activate`.
 
 ```powershell
 python -m venv .venv
@@ -54,15 +56,29 @@ python -m pytest -v --no-header
 python demo.py
 ```
 
-O teste usa o Moto para S3 e SQS e chama o handler em Python. A implantação na AWS, o IAM e o alarme ficam fora da simulação. O [template SAM](infra/template.yaml) usa o código de `funcao/` com dependências próprias. Para verificar o arquivo sem criar recursos, use `cfn-lint -r sa-east-1 -t infra/template.yaml` com o cfn-lint instalado.
+O [executor local](funcao/executor_local.py) lê as mensagens e chama a função diretamente. O Moto simula o S3 e o SQS. A simulação não cria uma Lambda nem testa permissões na AWS.
+
+## Diferenças entre a demonstração e o SAM
+
+| Configuração | Execução local | Proposta de implantação |
+| --- | --- | --- |
+| Fila de origem | Visibilidade de 0 s para repetir sem espera | 180 s para uma função com prazo de 30 s e sem janela de agregação |
+| Envio para a DLQ | Após 3 recebimentos sem sucesso | Após 5 recebimentos sem sucesso, com retenção de 14 dias na DLQ |
+| Lote | Até 10 mensagens pelo executor | Até 10 pelo mapeamento SQS da Lambda |
+| Concorrência | Um executor | Até 20 chamadas simultâneas pela fila e 20 reservadas para a função |
+| Alarme | A demonstração lê a DLQ | O CloudWatch entra em alarme se encontrar mensagem visível. O canal de aviso precisa ser conectado em homologação |
+
+Os três recebimentos do diagrama se referem à demonstração. O [template SAM](infra/template.yaml) segue as [recomendações da AWS para filas SQS](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html). O limite de concorrência controla o ritmo de processamento, mas não fixa o custo mensal. Uma fila crescente exige acompanhar também a idade da mensagem mais antiga.
+
+O [teste de infraestrutura](tests/test_infra.py) confere as referências entre recursos e os limites de execução. Para verificar o esquema do SAM com o [cfn-lint](https://github.com/aws-cloudformation/cfn-lint) instalado, execute `cfn-lint -r sa-east-1 -t infra/template.yaml` nesta pasta. A validação é local. A [Parte 7](../../docs/7-nuvem-e-implantacao.md) descreve a publicação e a reversão da versão.
 
 ## Decisões da POC
 
-- **Fila entre o S3 e a função.** O S3 poderia chamar a função direto, mas a fila dá nova tentativa controlada, DLQ e absorve o pico de um lote grande sem perder eventos.
-- **`ReportBatchItemFailures`.** Quando uma foto do lote falha, só ela volta para a fila. Cada mensagem bem-sucedida é removida. Uma mensagem pode conter vários registros do S3. Nesse caso, a repetição sobrescreve a mesma chave de destino.
-- **Evento de teste ignorado.** O S3 envia um `s3:TestEvent` ao configurar a notificação. A função o reconhece e não o trata como erro.
-- **Concorrência reservada de 20** no template, para que um lote enorme não estoure o custo nem a cota da conta.
-- **Configuração por variável de ambiente** (`BUCKET_MINIATURAS`, `MINIATURA_TAMANHO`), conforme o fator III dos doze fatores.
+- A fila absorve o lote de fotos e separa as falhas para análise. Uma notificação `s3:TestEvent` apenas confirma a configuração do S3 e é ignorada.
+- O filtro do S3 seleciona `produtos/`. A função também confere o bucket de origem e o prefixo, inclusive quando a mensagem chega diretamente à fila. A política do SAM permite ler originais e gravar miniaturas apenas nesse prefixo dos respectivos buckets.
+- A miniatura inclui a extensão do original. Assim, `frente.jpg` e `frente.png` geram `frente.jpg-256.webp` e `frente.png-256.webp`. O catálogo deve apontar para a nova chave. Antes de remover imagens no formato anterior, é preciso regerar as miniaturas e atualizar as referências.
+- Com `ReportBatchItemFailures`, a unidade de repetição é a **mensagem SQS**. Se ela contiver várias fotos e uma falhar, toda a mensagem poderá voltar. Reprocessar a mesma chave regrava a miniatura no mesmo destino. Isso evita outra chave, mas pode repetir trabalho. A proposta pressupõe uma chave nova para cada revisão da foto, sem garantia de ordem entre substituições simultâneas do mesmo objeto.
+- Os nomes dos buckets e o tamanho vêm de `BUCKET_ORIGINAIS`, `BUCKET_MINIATURAS` e `MINIATURA_TAMANHO`. Os valores padrão servem à simulação.
 
 ## Origem do código
 
