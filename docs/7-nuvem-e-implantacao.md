@@ -50,7 +50,21 @@ flowchart TB
 
 **Leitura textual da figura:** site e aplicativo passam pela CDN. O atendimento acessa o gateway pelo balanceador web com autenticação corporativa. Parceiros e coletores usam a entrada com certificado. O gateway encaminha as chamadas para tarefas saudáveis. As zonas A e B atendem a carga regular, e a zona C permite expansão. O par RDS representa o banco de um serviço. Em caso de falha, a instância em espera assume após a troca. A cópia para outra região depende de avaliação prévia e teste de restauração.
 
-**Escopo do desenho.** O gateway também roda no Fargate. Cada serviço acessa apenas a própria base. A figura mostra um par de instâncias como exemplo e omite as filas, as funções e os caches. A redundância de Redis e OpenSearch depende da configuração escolhida.
+**Escopo do desenho.** O gateway também roda no Fargate. Cada serviço acessa apenas a própria base. A figura mostra um par de instâncias como exemplo e omite as filas, as funções e os caches. A tabela a seguir detalha o que acontece com os dados da Vitrine durante uma falha.
+
+### Se a zona perdida também hospedar o cache ou a busca
+
+A proposta usa [ElastiCache Multi-AZ](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/AutoFailover.html) com uma réplica em outra zona para cada primário e promoção automática. No [OpenSearch](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-multiaz.html), a distribuição abrange três zonas, com pelo menos uma réplica de cada fragmento do índice em zona diferente da cópia principal. As réplicas aumentam o custo e a troca de primário pode interromper chamadas em andamento.
+
+| Falha | Como atender durante a falha | Critério para retomar |
+| --- | --- | --- |
+| OpenSearch sem resposta | A Vitrine suspende a busca textual e mantém páginas em cache e consultas por SKU no seu PostgreSQL. O cliente pode abrir um link direto ou concluir a compra pelo carrinho. A busca ampla não é transferida para o banco que confere o preço. | Consultar itens de referência e verificar se o índice acompanhou as atualizações do catálogo antes de liberar a busca. |
+| Redis em troca de primário | A Vitrine e o gateway reconectam ao endpoint do primário. Enquanto o contador compartilhado estiver indisponível, o gateway suspende novas criações de pedido para preservar a cota da [Parte 5](5-governanca.md). As páginas públicas em cache continuam acessíveis. | Verificar a cota entre réplicas do Kong e conferir na Vitrine a conta, os itens e a validade da cotação. Se uma atualização recente se perdeu, o cliente revisa o carrinho e confirma outra cotação antes de comprar. |
+| Redis e OpenSearch afetados juntos | A busca continua suspensa. Assim que o Redis volta e os dados são conferidos, a venda por SKU ou carrinho pode prosseguir mesmo com o índice indisponível. Pedidos já confirmados continuam registrados no PostgreSQL e o processamento das filas independe da busca. | Recuperar primeiro o contador, o carrinho e a cotação. Reabrir a busca por último, após conferir o índice. |
+
+**Limite da continuidade.** Se todas as cópias do Redis ficarem indisponíveis, a arquitetura atual não garante novas vendas. Conforme a [Parte 4](4-servicos-e-dados.md), o carrinho e a cotação escolhida ficam no Redis. Sem esses dados, o fechamento para antes da reserva e da cobrança. Se o cliente perdeu a resposta do POST, pode repetir a solicitação com o mesmo corpo e a mesma chave de idempotência dentro da janela de 24 horas. Depois desse prazo, o atendimento deve verificar o pedido antes de orientar uma nova compra. O serviço de Pedidos consulta o resultado já gravado antes de iniciar outra SAGA.
+
+**Ensaio em homologação.** Preparar um carrinho com cotação válida, outro com cotação expirada e um pedido já confirmado. Retirar a zona do primário do Redis e interromper a busca. Medir o tempo até o primeiro fechamento por SKU com o índice ainda fora. Conferir que a cotação expirada exige nova confirmação, que o pedido repetido não gera outra autorização e que a cota é compartilhada entre duas réplicas do gateway. Repetir sem réplica do Redis disponível e verificar o bloqueio de novas compras. O ensaio ainda não foi executado.
 
 ## 7.3 Doze fatores
 
@@ -104,13 +118,24 @@ Os números abaixo partem do enunciado e de suposições marcadas. Antes da Blac
 | 90% no produto e 0% no saldo | 100 + 1.000 + 200 + 6 + 2 = 1.308 | 100 + 1.000 + 200 + 6 + 12 = 1.318 | 14 |
 | Cache frio nos dois | 1.000 + 1.000 + 200 + 6 + 2 = 2.208 | 1.000 + 1.000 + 200 + 6 + 12 = 2.218 | 23 |
 
-A conta divide a carga de cada componente por **100 requisições/s por tarefa**, com arredondamento para cima. Essa vazão é uma hipótese para planejar o ensaio. Uma busca pode consumir mais CPU que uma consulta de saldo. Os limites de tarefas e os gatilhos também são hipóteses. Cada BFF deve ser dimensionado com a participação do seu canal. O marketplace usa o gateway sem passar pelos BFFs.
+A conta divide a carga de cada componente por **100 requisições/s por tarefa**, com arredondamento para cima. Essa vazão é uma hipótese para planejar o ensaio. Uma busca pode consumir mais CPU que uma consulta de saldo. Os limites de tarefas e os gatilhos também são hipóteses. A tabela mostra a demanda da Vitrine e do gateway. Os BFFs são dimensionados separadamente a seguir.
 
-**Perda de uma zona.** Com 14 tarefas distribuídas em 5, 5 e 4, a perda de uma das maiores zonas deixa 9. Para sustentar 14 após a falha, a proposta de campanha começa com 21 tarefas em cada um dos dois componentes, distribuídas em 7 por zona. O teto proposto de 24 permite essa antecipação. Com o limite de 16, uma distribuição em 6, 5 e 5 deixaria apenas 10 no pior caso. A expansão precisa ser antecipada, pois a escala reativa leva tempo.
+**Perda de uma zona.** Com 14 tarefas distribuídas em 5, 5 e 4, a perda de uma das maiores zonas deixa 9. Para sustentar 14 após a falha, o cenário com acerto de 90% em produto e 0% em saldo requer 21 tarefas na Vitrine e outras 21 no gateway, com 7 de cada por zona. O teto proposto de 24 permite essa antecipação. Com o limite de 16, uma distribuição em 6, 5 e 5 deixaria apenas 10 no pior caso. A expansão precisa ser antecipada, pois a escala reativa leva tempo.
 
-O caso de cache frio combinado com perda de zona excede esse teto. Mesmo 24 tarefas deixam só 16 disponíveis. Para priorizar o fechamento, a equipe deve aquecer o catálogo, limitar buscas se necessário e sinalizar o saldo como pendente de confirmação se a projeção e o cache ultrapassarem 5 s. A reserva continua no Estoque. Se o ensaio exigir manter as 23 tarefas após a falha, serão necessárias pelo menos 35 antes dela, distribuídas em 12, 12 e 11, ou uma vazão maior comprovada por medição.
+Se os dois caches estiverem frios durante a perda de uma zona, o limite de 24 tarefas por componente é insuficiente. Restam apenas 16 disponíveis. Para priorizar o fechamento, a equipe deve aquecer o catálogo, limitar buscas se necessário e sinalizar o saldo como pendente de confirmação se a projeção e o cache ultrapassarem 5 s. A reserva continua no Estoque. Se o ensaio exigir manter as 23 tarefas após a falha, serão necessárias pelo menos 35 antes dela, distribuídas em 12, 12 e 11, ou uma vazão maior comprovada por medição.
 
-**Como validar.** Em homologação, repetir os três perfis com 120 pedidos por minuto durante 60 minutos e registrar a taxa real de acerto na CDN. Conferir o [cenário C1](1-contexto-e-qualidade.md) com p95 até 300 ms na página de produto, até 800 ms no registro do pedido e no máximo 0,5% de respostas 5xx. Acompanhar também conexões ao banco, fila, tempo da cotação e limites do provedor. Em uma rodada separada, retirar uma zona e medir o impacto até a reposição das tarefas. A meta mensal da [Parte 5](5-governanca.md) usa outra janela de medição.
+**Carga dos BFFs.** Para o mesmo cenário de 1.318 requisições/s no gateway, usei uma hipótese conservadora. Destinei todo o volume aos dois BFFs, com 60% para o Web e 40% para o Móvel. Nas [rotas propostas](5-governanca.md), o atendimento usa o BFF Web. Marketplace e coletores acessam as APIs pelo gateway sem passar pelos BFFs. No ensaio, medir essas parcelas separadamente e substituir a divisão estimada. As chamadas dos BFFs já passaram pelo gateway e não entram de novo na soma de entrada.
+
+| Componente | Requisições/s | Tarefas necessárias após a falha | Por zona antes da falha | Total antes da falha |
+| --- | --- | --- | --- | --- |
+| Gateway | 1.318 | 14 | 7 | 21 |
+| Vitrine | 1.308 | 14 | 7 | 21 |
+| BFF Web | 1.318 × 60% = 790,8 | 8 | 4 | 12 |
+| BFF Móvel | 1.318 × 40% = 527,2 | 6 | 3 | 9 |
+
+Para distribuir a carga igualmente nas três zonas, cada uma recebe metade do mínimo necessário após a falha, arredondada para cima. Com as três zonas ativas, são **63 tarefas nesses quatro componentes**. Com duas, restam 42. O cálculo pressupõe a mesma vazão de 100 requisições/s por tarefa nos BFFs e precisa considerar o custo de agregar respostas. Se o tráfego se concentrar no aplicativo, as seis tarefas móveis restantes serão insuficientes. Com 100% da carga nesse canal, o BFF Móvel precisaria de 21 tarefas antes da perda de zona.
+
+**Como validar.** Em homologação, repetir os três perfis com 120 pedidos por minuto durante 60 minutos e registrar a taxa real de acerto na CDN. Conferir o [cenário C1](1-contexto-e-qualidade.md) com p95 até 300 ms na página de produto, até 800 ms no registro do pedido e no máximo 0,5% de respostas 5xx. Acompanhar também conexões ao banco, fila, tempo da cotação e limites do provedor. Em rodadas separadas, retirar uma zona com a divisão 60/40 e repetir com a procura concentrada em cada canal. Medir o p95 e a taxa de erros por BFF até a reposição das tarefas. Registrar também o tempo de recuperação dos dados conforme a seção 7.2. A meta mensal da [Parte 5](5-governanca.md) usa outra janela de medição.
 
 ## 7.5 Esteira de entrega e infraestrutura como código
 
@@ -120,13 +145,25 @@ A esteira abaixo é uma proposta para GitHub Actions. Este repositório inclui o
 
 | Etapa | Contêineres | Função de miniaturas |
 | --- | --- | --- |
-| Revisão | Conferir diferenças no contrato, dependências e plano do Terraform | Validar o SAM com `cfn-lint` e conferir alterações de permissões, filas e buckets |
-| Testes | Executar testes de unidade, contrato e integração. Comparar o OpenAPI com a versão publicada | Rodar os testes com Moto, incluindo o lote misto, a reentrega e a DLQ |
-| Empacotamento | Publicar a imagem no ECR e registrar seu identificador imutável | Usar `sam build --use-container` para empacotar o Pillow em Linux compatível com o Python 3.12 da função. Guardar o pacote por versão |
+| Revisão | Exigir revisão do time indicado no `CODEOWNERS`, conferir o `terraform plan` e validar dono, plantão e SLO no `catalog-info.yaml` | Conferir responsável, permissões, filas e buckets. Validar o SAM com `cfn-lint` |
+| Código e dependências | Rodar o lint, o `import-linter` para as fronteiras e camadas da [Parte 2](2-estilo-e-estrutura.md) e o Gitleaks para segredos | Rodar o lint e o Gitleaks e verificar as dependências do pacote da função |
+| Contratos | Aplicar Spectral e oasdiff ao OpenAPI e comparar os esquemas dos eventos com a versão publicada, conforme a [Parte 3](3-apis-e-integracoes.md) e a [Parte 6](6-eventos.md) | Conferir o formato das notificações do S3 e a resposta de falha parcial do lote SQS |
+| Testes | Executar testes de unidade, contrato e integração, incluindo respostas da API contra o OpenAPI | Rodar os testes com Moto, incluindo o lote misto, a reentrega e a DLQ |
+| Empacotamento | Verificar vulnerabilidades da imagem, publicar no ECR e registrar o identificador imutável (*digest*) | Usar `sam build --use-container` para empacotar o Pillow em Linux compatível com o Python 3.12 da função. Guardar o pacote por versão |
 | Homologação | Aplicar primeiro mudanças compatíveis no banco, atualizar o serviço e testar as rotas | Conferir as mudanças da pilha com `Ambiente=homologacao`. Enviar uma foto válida e uma inválida e acompanhar a fila |
 | Produção | Promover a mesma imagem e acompanhar erros e latência por versão | Promover o mesmo pacote com `Ambiente=producao` e conferir o alias, a saída WebP e o atraso da fila |
+| Conferência final | Conferir em todas as réplicas de cada serviço a imagem e a configuração aprovadas. Repetir a verificação após uma reversão | Conferir se o alias `ativa` aponta para a versão aprovada e se o mapeamento da fila usa esse alias |
 
-Falhas nos testes ou mudanças incompatíveis interrompem a promoção. A identidade usada pela esteira deve ter acesso somente ao ambiente da etapa. O time registra a versão anterior antes da troca para poder voltar sem refazer o pacote.
+Falhas de verificação, segredos expostos, vulnerabilidades críticas ou mudanças incompatíveis interrompem a promoção. A identidade usada pela esteira deve ter acesso somente ao ambiente da etapa. O time registra a versão anterior antes da troca para poder voltar sem refazer o pacote.
+
+**Como detectar uma réplica desatualizada.** O [ADR-004](../adr/ADR-004-politicas-no-gateway.md) aplica a lição da Knight Capital. Uma chamada bem-sucedida pelo balanceador pode esconder uma réplica antiga. A esteira deve verificar cada tarefa diretamente.
+
+1. Registrar para cada serviço o commit, o *digest* da imagem e a versão da configuração aprovada. Para o Kong, incluir a identificação da configuração declarativa efetivamente carregada.
+2. Durante a troca, comparar cada tarefa com a versão prevista para seu grupo, estável ou em teste. Se uma tarefa estiver fora dos grupos previstos ou executar a versão errada, suspender a promoção.
+3. Após retirar a versão antiga, comparar a quantidade desejada com as tarefas saudáveis e conferir a versão de **todas as réplicas ativas** do serviço, incluindo consumidores sem balanceador. Uma tarefa ausente, sem resposta ou divergente impede concluir a entrega.
+4. Guardar no histórico da esteira a identificação de cada tarefa, zona, versões esperadas e observadas e resultado. Se a divergência persistir, alertar o time responsável, voltar à versão estável e repetir a conferência usando essa versão como referência.
+
+Em homologação, manter uma réplica do Kong com configuração antiga e imagem correta. A promoção deve parar, identificar a tarefa divergente e só terminar quando todas aplicarem a política aprovada. Esse controle é proposto para a esteira de produção e complementa as verificações da [Parte 5](5-governanca.md).
 
 ## 7.6 *Rollout* e *rollback*
 
@@ -165,7 +202,7 @@ O Docker Swarm também distribuiria réplicas, mas exigiria administrar os nós 
 | Transferência de dados | CDN na frente do catálogo, que também reduz a carga |
 | Homologação | Reduzir tarefas fora do horário de uso e contabilizar armazenamento e serviços que continuam ativos |
 
-**Estimativa de consumo.** Em 30 dias com duas tarefas por componente, Kong, os dois BFFs, Vitrine, Pedidos e Estoque somam 12 tarefas de 0,5 vCPU e 1 GB. Pagamentos e Pós-venda acrescentam 4 de 0,25 vCPU e 0,5 GB. A base de 16 tarefas equivale a 7 vCPUs e 14 GB. Em 720 horas, são **5.040 vCPU-h e 10.080 GB-h**. Manter Vitrine e gateway com 21 tarefas cada durante uma hora adiciona 38 tarefas à base, ou 19 vCPU-h e 38 GB-h nessa hora.
+**Estimativa de consumo.** Em 30 dias com duas tarefas por componente, Kong, os dois BFFs, Vitrine, Pedidos e Estoque somam 12 tarefas de 0,5 vCPU e 1 GB. Pagamentos e Pós-venda acrescentam 4 de 0,25 vCPU e 0,5 GB. A base de 16 tarefas equivale a 7 vCPUs e 14 GB. Em 720 horas, são **5.040 vCPU-h e 10.080 GB-h**. No cenário de campanha da seção 7.4, gateway, Vitrine e os dois BFFs passam de 8 para 63 tarefas. Mantendo os demais serviços no mínimo, a loja passa de 16 para 71 tarefas. Uma hora nesse patamar acrescenta 55 tarefas de 0,5 vCPU e 1 GB à base, o equivalente a 27,5 vCPU-h e 55 GB-h adicionais.
 
 Para orçar em São Paulo, aplicar os preços por vCPU-h e GB-h da [calculadora da AWS](https://calculator.aws/) e acrescentar banco, cache, busca, rede, balanceadores, armazenamento, filas, funções e observabilidade. O custo por pedido divide esse total pelos pedidos do mesmo período. Com a média do enunciado, seriam 90 mil pedidos em 30 dias. É uma estimativa de consumo, sem cotação em reais ou medição de produção.
 
