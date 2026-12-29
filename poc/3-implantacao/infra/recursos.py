@@ -1,4 +1,4 @@
-"""Cria no Moto os buckets e as filas descritos em infra/template.yaml (infraestrutura como código)."""
+"""Simula buckets e filas no Moto. Usa visibilidade zero e três recebimentos para acelerar a demonstração."""
 import json
 
 import boto3

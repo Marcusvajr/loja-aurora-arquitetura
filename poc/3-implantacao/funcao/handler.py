@@ -16,6 +16,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from PIL import Image, UnidentifiedImageError
 
 TAMANHO = int(os.environ.get("MINIATURA_TAMANHO", "256"))
+BUCKET_ORIGEM = os.environ.get("BUCKET_ORIGINAIS", "aurora-catalogo-imagens-originais")
 BUCKET_DESTINO = os.environ.get("BUCKET_MINIATURAS", "aurora-catalogo-imagens-miniaturas")
 REGIAO = os.environ.get("AWS_REGION", "sa-east-1")
 
@@ -44,9 +45,12 @@ def gerar_miniatura(conteudo: bytes) -> bytes:
 def processar_registro_s3(s3, registro: dict) -> str:
     bucket = registro["s3"]["bucket"]["name"]
     chave = urllib.parse.unquote_plus(registro["s3"]["object"]["key"])
+    if bucket != BUCKET_ORIGEM or not chave.startswith("produtos/") or chave.endswith("/"):
+        raise ValueError("Origem fora do catálogo")
     original = s3.get_object(Bucket=bucket, Key=chave)["Body"].read()
     miniatura = gerar_miniatura(original)
-    destino = chave.rsplit(".", 1)[0] + f"-{TAMANHO}.webp"
+    # A extensão faz parte da identidade da foto. A reentrega reutiliza a chave.
+    destino = f"{chave}-{TAMANHO}.webp"
     s3.put_object(Bucket=BUCKET_DESTINO, Key=destino, Body=miniatura, ContentType="image/webp")
     log("miniatura_gerada", origem=f"s3://{bucket}/{chave}", destino=f"s3://{BUCKET_DESTINO}/{destino}",
         bytes_original=len(original), bytes_miniatura=len(miniatura))

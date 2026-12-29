@@ -1,4 +1,4 @@
-# Infraestrutura como código (AWS SAM). Referência para produção; a POC cria os mesmos recursos no Moto (infra/recursos.py).
+# Infraestrutura como código (AWS SAM). Referência para produção; o Moto simula buckets e filas.
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: Loja Aurora - geração de miniaturas do catálogo acionada por evento
@@ -52,30 +52,40 @@ Resources:
       VisibilityTimeout: 180            # 6x o timeout da função
       RedrivePolicy:
         deadLetterTargetArn: !GetAtt FilaEventosDLQ.Arn
-        maxReceiveCount: 3
+        maxReceiveCount: 5  # no Moto, 3 para demonstrar a DLQ em poucos segundos
 
   FuncaoMiniaturas:
     Type: AWS::Serverless::Function
     Properties:
       Runtime: python3.12
+      AutoPublishAlias: ativa
       Handler: handler.handler
       CodeUri: ../funcao/
       MemorySize: 512
       Timeout: 30
-      ReservedConcurrentExecutions: 20  # protege o custo no pico de importação do catálogo
+      ReservedConcurrentExecutions: 20  # teto de execuções simultâneas desta função
       Environment:
         Variables:
+          BUCKET_ORIGINAIS: !Ref BucketOriginais
           BUCKET_MINIATURAS: !Ref BucketMiniaturas
           MINIATURA_TAMANHO: "256"
       Policies:
-        - S3ReadPolicy: { BucketName: !Ref BucketOriginais }
-        - S3WritePolicy: { BucketName: !Ref BucketMiniaturas }
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub '${BucketOriginais.Arn}/produtos/*'
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub '${BucketMiniaturas.Arn}/produtos/*'
       Events:
         Fila:
           Type: SQS
           Properties:
             Queue: !GetAtt FilaEventos.Arn
             BatchSize: 10
+            ScalingConfig:
+              MaximumConcurrency: 20
             FunctionResponseTypes: [ReportBatchItemFailures]
 
   AlarmeDLQ:
@@ -88,5 +98,6 @@ Resources:
       Statistic: Maximum
       Period: 300
       EvaluationPeriods: 1
+      TreatMissingData: notBreaching
       Threshold: 0
       ComparisonOperator: GreaterThanThreshold
