@@ -47,13 +47,14 @@ O iFood passou a operar Kubernetes em outra escala. Com cinco serviços e sem eq
 - [Caso iFood no Módulo 6](https://marco-mendes.github.io/arquitetura-software/modulo-6-nuvem/casos-reais/) e [aplicação à Loja Aurora](../docs/7-nuvem-e-implantacao.md).
 - [POC 3](../poc/3-implantacao/evidencia.md): função acionada por evento gerando miniatura e mandando a mensagem inválida para a DLQ, com a infraestrutura descrita como código em [`template.yaml`](../poc/3-implantacao/infra/template.yaml).
 - Os [testes no Moto](../poc/3-implantacao/tests/test_funcao.py) cobrem lote misto, reentrega e fotos de mesmo nome com extensões distintas. O [teste do SAM](../poc/3-implantacao/tests/test_infra.py) confere a ligação entre os recursos. Não houve implantação na AWS.
-- Na [estimativa de capacidade](../docs/7-nuvem-e-implantacao.md), uma tarefa atende, por hipótese, 100 requisições por segundo. Incluindo o frete, a Vitrine precisaria de 5 tarefas para 408 requisições por segundo ou 14 para 1.308. Com 21 tarefas distribuídas igualmente pelas três zonas, restariam 14 após perder uma zona. Se os dois caches estiverem frios, o teto inicial de 24 não cobre ao mesmo tempo o pico e essa falha.
+- Na [estimativa de capacidade](../docs/7-nuvem-e-implantacao.md), uma tarefa atende, por hipótese, 100 requisições por segundo. Incluindo o frete, a Vitrine precisaria de 5 tarefas para 408 requisições por segundo ou 14 para 1.308. Para o segundo cenário, a estimativa é de 21 tarefas na Vitrine, 21 no gateway, 12 no BFF Web e 9 no BFF Móvel. Com a hipótese de 60% das chamadas nos canais web e 40% no aplicativo, restariam respectivamente 14, 14, 8 e 6 tarefas após perder uma zona. Se os dois caches estiverem frios, o teto inicial de 24 não cobre ao mesmo tempo o pico e essa falha.
 
 ## Revisão
 
 A equipe deve reavaliar a decisão nestas situações.
 
 - Se o ensaio de perda de zona ultrapassar 300 ms no p95 da página de produto ou 800 ms no registro do pedido, rever primeiro a distribuição das tarefas, os caches e os limites de escala.
+- Se a troca de primário do Redis inviabilizar o fechamento durante o ensaio da [Parte 7](../docs/7-nuvem-e-implantacao.md), reavaliar a persistência do carrinho e da cotação. A indisponibilidade da busca deve permitir a compra por SKU quando o Redis estiver operacional.
 - A operação ultrapassa 15 serviços ou ganha uma equipe dedicada à plataforma. Comparar o custo de operar EKS com o de manter o ECS.
 - O custo por pedido sobe por dois trimestres seguidos sem aumento no volume. Separar o gasto fixo com as tarefas do gasto variável com as funções.
 - O teste de recuperação não atinge o RTO de quatro horas ou o RPO de quinze minutos, ou a operação exige continuidade durante a perda da região. Rever a estratégia de recuperação antes de contratar uma segunda região ativa.
