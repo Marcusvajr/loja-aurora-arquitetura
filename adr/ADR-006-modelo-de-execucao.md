@@ -14,7 +14,7 @@ O ADR-003 definiu cinco serviços, mais o gateway e dois BFFs. Cada componente c
 - **C4 · Implantação independente:** cada time implanta seu serviço sem coordenar com os outros.
 - **Operação:** ninguém na equipe é dedicado a manter servidores, *cluster* ou atualizações de sistema operacional.
 - **Custo:** a carga tem picos fortes (Black Friday e datas comerciais) e vales longos.
-- **Disponibilidade:** a queda de uma zona não pode parar a venda.
+- **Disponibilidade:** se uma zona cair, as demais devem manter a loja acessível. A criação de pedidos pode sofrer uma pausa curta durante a troca de primário do Redis e a verificação do contador de requisições, do carrinho e da cotação de frete.
 
 ## Alternativas
 
@@ -54,7 +54,7 @@ O iFood passou a operar Kubernetes em outra escala. Com cinco serviços e sem eq
 A equipe deve reavaliar a decisão nestas situações.
 
 - Se o ensaio de perda de zona ultrapassar 300 ms no p95 da página de produto ou 800 ms no registro do pedido, rever primeiro a distribuição das tarefas, os caches e os limites de escala.
-- Se a troca de primário do Redis inviabilizar o fechamento durante o ensaio da [Parte 7](../docs/7-nuvem-e-implantacao.md), reavaliar a persistência do carrinho e da cotação. A indisponibilidade da busca deve permitir a compra por SKU quando o Redis estiver operacional.
+- No ensaio da [Parte 7](../docs/7-nuvem-e-implantacao.md), medir a pausa desde o bloqueio do primeiro pedido até a primeira compra confirmada por SKU, com a busca ainda fora do ar. Se o fechamento continuar bloqueado depois da recuperação do Redis e das conferências, rever a dependência do carrinho e da cotação em relação ao cache.
 - A operação ultrapassa 15 serviços ou ganha uma equipe dedicada à plataforma. Comparar o custo de operar EKS com o de manter o ECS.
 - O custo por pedido sobe por dois trimestres seguidos sem aumento no volume. Separar o gasto fixo com as tarefas do gasto variável com as funções.
 - O teste de recuperação não atinge o RTO de quatro horas ou o RPO de quinze minutos, ou a operação exige continuidade durante a perda da região. Rever a estratégia de recuperação antes de contratar uma segunda região ativa.

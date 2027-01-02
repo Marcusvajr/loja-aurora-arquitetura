@@ -94,7 +94,7 @@ flowchart LR
 | Saldo e reservas por SKU, outbox | Estoque | PostgreSQL | Vitrine mantém uma cópia de leitura atualizada por evento (CQRS) |
 | Referência da transação e resultado da autorização | Pagamentos | PostgreSQL | Pedidos recebe o código na resposta |
 | Notas fiscais, entregas, notificações enviadas, *inbox*, outbox | Pós-venda | PostgreSQL | Atendimento consulta por API |
-| Dados pessoais (nome, CPF, e-mail, endereço) | Clientes em Pedidos após a migração | PostgreSQL com criptografia em repouso | Fiscal e Notificações consultam por API com escopo próprio; os eventos não carregam esses dados (LGPD) |
+| Cadastro do cliente (nome, CPF, e-mail, telefone e endereço completo) | Clientes em Pedidos após a migração | PostgreSQL com criptografia em repouso | Fiscal, Entrega e Notificações consultam por API apenas os campos autorizados para cada função. O evento [PedidoConfirmado](pedido-confirmado.yaml) inclui o identificador do cliente e, do endereço de entrega, apenas CEP, cidade e UF |
 
 **Regra:** nenhum serviço lê o banco de outro. Cada serviço tem usuário de banco próprio, com acesso só ao seu esquema. A persistência poliglota fica restrita a onde a forma de acesso pede: OpenSearch para busca textual e Redis para carrinho e cache. Os demais dados usam PostgreSQL para reduzir a variedade de bancos que os três times precisam administrar.
 

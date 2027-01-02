@@ -62,7 +62,7 @@ Decisões do contrato:
 | 422 | `PEDIDO_SEM_ITENS`, `PEDIDO_COM_ITENS_DEMAIS`, `QUANTIDADE_INVALIDA`, `SKU_REPETIDO`, `PRECO_INVALIDO` | API (domínio) | Regra de pedido violada | Mostrar a mensagem ao cliente |
 | 429 | `LIMITE_EXCEDIDO` | Gateway | Cota do consumidor estourada | Esperar o tempo de `Retry-After` |
 | 502 | `FALHA_COMUNICACAO_PEDIDOS` | Gateway | Falha de comunicação com a API, como conexão recusada | Aguardar antes de tentar novamente. Manter a mesma chave e o mesmo corpo no POST |
-| 503 | `SERVICO_INDISPONIVEL` | API | Dependência obrigatória fora do ar | Repetir com a mesma chave, com espera exponencial |
+| 503 | `SERVICO_INDISPONIVEL` | Gateway ou API | Dependência obrigatória fora do ar | Usar espera exponencial e manter a mesma chave e o mesmo corpo. Se o Redis cair, aguardar a [liberação de novos pedidos](7-nuvem-e-implantacao.md) antes de reenviar |
 | 504 | `UPSTREAM_INDISPONIVEL` | Gateway | O gateway não obteve resposta da API no prazo de 2 s | No POST, reenviar o mesmo corpo com a mesma chave. No GET, consultar o mesmo pedido |
 
 A POC 1 usa o identificador autenticado para verificar a titularidade. Simula o valor do item informado no corpo. Em produção, antes da reserva, Pedidos confere preço e frete com a Vitrine e cancela o pedido se houver divergência ([Parte 4](4-servicos-e-dados.md)). O `503` está previsto para a indisponibilidade de uma dependência obrigatória e não é simulado nesta API.
