@@ -42,7 +42,7 @@ A [Parte 1](docs/1-contexto-e-qualidade.md) identifica os incidentes de I1 a I6 
 
 ## Provas de conceito
 
-As três POCs rodam sem Docker e sem conta na AWS. A execução de 29/12 usou Python 3.12.16 no Linux. As evidências anteriores das POCs 1 e 2 foram coletadas com Python 3.13.17 no Windows. Cada pasta tem um `README.md` com os comandos e um `evidencia.md` com a saída copiada do terminal.
+As três POCs rodam sem Docker e sem conta na AWS. Cada pasta tem um `README.md` com os comandos e um `evidencia.md` com a saída do terminal. Esses arquivos mantêm os registros de 29/12 no Linux e as execuções anteriores das POCs 1 e 2 no Windows.
 
 | POC | O que mostra | Pasta |
 | --- | --- | --- |
@@ -68,4 +68,15 @@ Em Linux ou macOS, use `python3 -m venv .venv` e substitua o caminho do executá
 | [Fechamento e ensaio integrado](poc/2-fechamento-de-pedido/evidencia.md) | 21 testes. No ensaio adicional, dois cliques e duas publicações resultaram em uma autorização, uma nota e um aviso | Adaptador local entre POCs, estoque e pagamentos simulados, SNS e SQS padrão no Moto |
 | [Miniaturas](poc/3-implantacao/evidencia.md) | 12 testes. Uma foto de 1.600 × 1.200 gerou WebP de 256 × 192. As fotos de mesmo nome com extensões diferentes mantiveram saídas distintas. O arquivo corrompido foi para a DLQ | Handler chamado localmente com S3 e SQS no Moto |
 
-Em 29/12/2026, os **53 testes** passaram no Linux. O fluxo integrado terminou com uma autorização, uma nota e um aviso após dois cliques e duas publicações do evento. O [template SAM](poc/3-implantacao/infra/template.yaml) passou pela validação estática para São Paulo. As propostas de infraestrutura, prazos, capacidade, SLOs e custo dependem de validação em ambiente representativo. A POC 3 segue a opção B. Não houve implantação na AWS.
+### Verificação de 02/01/2027
+
+Em Linux com Python 3.12.16, o comando `python verificar.py` validou o OpenAPI e executou as três suítes, as demonstrações e o fluxo integrado. Os **53 testes passaram**. As três primeiras linhas mostram os resultados das POCs 1, 2 e 3, nessa ordem. A última resume o ensaio integrado.
+
+```text
+20 passed in 1.47s
+21 passed in 6.33s
+12 passed in 1.63s
+PED-29BF374D13 | 2 cliques | 1 autorização | 2 publicações | 1 nota de R$ 349.90 | 1 aviso
+```
+
+Em verificações separadas, o contrato AsyncAPI passou pelo analisador e o `cfn-lint` validou o [template SAM](poc/3-implantacao/infra/template.yaml) e os modelos gerados para homologação e produção em `sa-east-1`. A POC 3 segue a opção B e usa o Moto. Não houve implantação na AWS. Os cenários de perda de zona, carga de Black Friday e liberação gradual da [Parte 7](docs/7-nuvem-e-implantacao.md) continuam como propostas de ensaio.
